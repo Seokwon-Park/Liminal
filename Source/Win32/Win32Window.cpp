@@ -14,24 +14,28 @@ namespace Liminal::Win32
 			const bool down   = (flags & KF_UP) == 0;
 			const bool repeat = down && (flags & KF_REPEAT) != 0;
 
+			// 한글 입력 상태에서 IME가 쓰는 키는 가상 키 코드가 VK_PROCESSKEY로 가려져 옴
+			// 스캔코드는 그대로이므로 KeyDown을 보낼 수 있음. 한글 상태에서도 WASD가 동작해야 함
+			const bool usedByIme  = _wParam == VK_PROCESSKEY;
+			const UINT virtualKey = usedByIme ? ImmGetVirtualKey(_impl->hwnd) : static_cast<UINT>(_wParam);
+
 			// 가상 키 코드(wParam)는 키보드 배열을 따르므로 물리 위치인 스캔코드를 사용
 			uint32_t scancode = flags & (KF_EXTENDED | 0xFF);
 			if ((scancode & 0xFF) == 0)
 			{
 				// 매크로 프로그램 등이 스캔코드 없이 보낸 입력
-				scancode = VirtualKeyToScancode(static_cast<UINT>(_wParam)) | (flags & KF_EXTENDED);
+				scancode = VirtualKeyToScancode(virtualKey) | (flags & KF_EXTENDED);
 			}
 
-			const Key       key  = ScancodeToKey(scancode);
-			const Modifiers mods = GetModifiers();
+			const KeyData data = { ScancodeToKey(scancode), scancode, GetModifiers(), repeat, usedByIme };
 
 			// PrintScreen은 KeyUp만 오므로 KeyDown을 만들어 줌
-			if (_wParam == VK_SNAPSHOT && !down)
+			if (virtualKey == VK_SNAPSHOT && !down)
 			{
-				Internal::PushKey(_impl->owner, key, scancode, mods, true, false);
+				Internal::PushKey(_impl->owner, data, true);
 			}
 
-			Internal::PushKey(_impl->owner, key, scancode, mods, down, repeat);
+			Internal::PushKey(_impl->owner, data, down);
 		}
 
 		void OnMouseButton(Window::Impl* _impl, MouseButton _button, bool _down)
@@ -106,6 +110,11 @@ namespace Liminal::Win32
 			return DefWindowProcW(_hwnd, _message, _wParam, _lParam);
 		}
 
+		if (HandleImeMessage(impl, _message, _lParam))
+		{
+			return 0;
+		}
+
 		switch (_message)
 		{
 		case WM_CLOSE:
@@ -154,12 +163,26 @@ namespace Liminal::Win32
 		case WM_SYSKEYDOWN:
 		case WM_KEYUP:
 		case WM_SYSKEYUP:
-			// TODO(M3): 한글 입력 상태에서는 IME가 키를 가져가 VK_PROCESSKEY로 옴
-			if (_wParam != VK_PROCESSKEY)
-			{
-				OnKey(impl, _wParam, _lParam);
-			}
+			OnKey(impl, _wParam, _lParam);
 			break;      // DefWindowProc으로 넘겨야 Alt+F4가 동작
+
+		// 글자. 한글 확정 글자는 HandleImeMessage에서 처리
+		case WM_CHAR:
+			PushUtf16(impl, static_cast<wchar_t>(_wParam));
+			return 0;
+
+		case WM_SYSCHAR:
+			// Alt+글자. DefWindowProc에 넘기면 메뉴 단축키를 찾다가 실패음이 남
+			return 0;
+
+		case WM_UNICHAR:
+			// 일부 입력기가 코드포인트를 직접 보냄. UNICODE_NOCHAR는 지원하는지 묻는 것
+			if (_wParam == UNICODE_NOCHAR)
+			{
+				return TRUE;
+			}
+			Internal::PushText(impl->owner, static_cast<char32_t>(_wParam));
+			return 0;
 
 		case WM_SYSCOMMAND:
 			// Alt나 F10만 눌렀다 떼면 메뉴 모드로 들어가 다음 키를 삼키므로 막음
@@ -245,6 +268,7 @@ namespace Liminal::Platform
 
 		auto* impl  = new Window::Impl();
 		impl->owner = _owner;
+		impl->systemImeUI = _desc.systemImeUI;
 
 		const HWND hwnd = CreateWindowExW(
 			exStyle, Win32::WindowClassName, title.c_str(), style,
@@ -301,5 +325,16 @@ namespace Liminal::Platform
 	void SetWindowTitle(Window::Impl* _impl, const char* _title)
 	{
 		SetWindowTextW(_impl->hwnd, Win32::Utf8ToWide(_title).c_str());
+	}
+
+	void SetTextInputActive(Window::Impl* _impl, bool _active)
+	{
+		Win32::SetImeEnabled(_impl, _active);
+	}
+
+	void SetTextInputRect(Window::Impl* _impl, int32_t _x, int32_t _y, int32_t _width, int32_t _height)
+	{
+		_impl->textInputRect = { _x, _y, _x + _width, _y + _height };
+		Win32::UpdateImePosition(_impl);
 	}
 }

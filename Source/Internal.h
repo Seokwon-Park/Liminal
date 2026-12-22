@@ -17,6 +17,8 @@ namespace Liminal::Platform
 	NativeHandle  GetNativeHandle(const Window::Impl* _impl);
 	Extent        GetWindowSize(const Window::Impl* _impl);
 	void          SetWindowTitle(Window::Impl* _impl, const char* _title);
+	void          SetTextInputActive(Window::Impl* _impl, bool _active);
+	void          SetTextInputRect(Window::Impl* _impl, int32_t _x, int32_t _y, int32_t _width, int32_t _height);
 }
 
 namespace Liminal
@@ -26,6 +28,7 @@ namespace Liminal
 	{
 		static auto& Keys(Window& _window)    { return _window.keys; }
 		static auto& Buttons(Window& _window) { return _window.buttons; }
+		static bool& Composing(Window& _window) { return _window.composing; }
 
 		static void SetCursor(Window& _window, float _x, float _y)
 		{
@@ -43,11 +46,18 @@ namespace Liminal::Internal
 	void PushResize(const Window* _window, int32_t _width, int32_t _height);
 
 	// 입력 상태를 갱신하고 이벤트를 넣음
-	// _repeat는 OS가 알려준 값. 상태를 추적하는 키는 무시하고 직접 판단
-	void PushKey(Window* _window, Key _key, uint32_t _scancode, Modifiers _mods, bool _down, bool _repeat);
+	// _data.repeat는 OS가 알려준 값. 상태를 추적하는 키는 무시하고 직접 판단
+	void PushKey(Window* _window, KeyData _data, bool _down);
 	void PushMouseButton(Window* _window, MouseButton _button, Modifiers _mods, bool _down);
 	void PushMouseMove(Window* _window, float _x, float _y);
 	void PushWheel(const Window* _window, float _dx, float _dy, bool _precise);
+
+	// OS 계층은 코드포인트(UTF-32)로 넘기고, UTF-8 변환과 제어 문자 제거는 Common이 담당
+	void PushText(const Window* _window, char32_t _codepoint);
+	void PushComposition(Window* _window, const char32_t* _text, size_t _length, int32_t _cursor);
+
+	// 반환값은 쓴 바이트 수. 글자가 될 수 없는 값이면 0
+	size_t EncodeUtf8(char32_t _codepoint, char (&_out)[4]);
 
 	// 눌려 있는 것을 모두 뗌. OS가 Up을 보내 주지 않는 상황에서 사용
 	void ReleaseAllKeys(Window* _window);

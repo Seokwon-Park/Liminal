@@ -2,6 +2,7 @@
 
 // WIN32_LEAN_AND_MEAN, NOMINMAX, UNICODE는 premake5.lua에서 정의
 #include <Windows.h>
+#include <imm.h>
 
 #include <string>
 
@@ -16,6 +17,10 @@ namespace Liminal
 		int32_t width  = 0;         // 클라이언트 영역 픽셀 크기
 		int32_t height = 0;
 		bool    cursorTracked = false;  // TrackMouseEvent를 요청해 둔 상태 = 커서가 창 안에 있음
+
+		bool    systemImeUI = true;     // WindowDesc::systemImeUI
+		RECT    textInputRect{};        // 조합 창과 후보 창을 둘 위치
+		wchar_t highSurrogate = 0;      // WM_CHAR로 앞쪽 절반만 온 UTF-16 서로게이트
 	};
 }
 
@@ -34,4 +39,13 @@ namespace Liminal::Win32
 	Key       ScancodeToKey(uint32_t _scancode);                // 스캔코드(8비트) | extended(KF_EXTENDED)
 	uint32_t  VirtualKeyToScancode(UINT _virtualKey);           // 위와 같은 형식. 모르는 키는 0
 	Modifiers GetModifiers();
+
+	// 글자 입력 (Win32Ime.cpp)
+	void PushUtf16(Window::Impl* _impl, wchar_t _unit);
+	void SetImeEnabled(Window::Impl* _impl, bool _enabled);
+	void UpdateImePosition(const Window::Impl* _impl);
+
+	// true면 처리가 끝난 것이므로 WindowProc은 0을 반환
+	// false면 계속 진행. 이때 _lParam이 바뀌어 있을 수 있음
+	bool HandleImeMessage(Window::Impl* _impl, UINT _message, LPARAM& _lParam);
 }

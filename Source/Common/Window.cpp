@@ -67,4 +67,32 @@ namespace Liminal
 		_outX = cursorX;
 		_outY = cursorY;
 	}
+
+	void Window::StartTextInput()
+	{
+		if (textInputActive)
+		{
+			return;
+		}
+
+		textInputActive = true;
+		Platform::SetTextInputActive(impl, true);
+	}
+
+	void Window::StopTextInput()
+	{
+		if (!textInputActive)
+		{
+			return;
+		}
+
+		// 조합이 취소되었다는 이벤트까지 나간 뒤에 꺼야 함
+		Platform::SetTextInputActive(impl, false);
+		textInputActive = false;
+	}
+
+	void Window::SetTextInputRect(int32_t _x, int32_t _y, int32_t _width, int32_t _height)
+	{
+		Platform::SetTextInputRect(impl, _x, _y, _width, _height);
+	}
 }

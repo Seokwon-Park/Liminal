@@ -28,6 +28,9 @@ namespace Liminal
 		MouseWheel,         // wheel
 		MouseEnter,
 		MouseLeave,
+
+		TextInput,          // text. 확정된 글자 하나
+		TextComposition,    // text. IME가 조합 중인 문자열 전체. 빈 문자열이면 조합이 끝남
 	};
 
 	// 주의: 아래 union에 들어가는 구조체에는 멤버 기본값을 주지 말 것
@@ -44,6 +47,8 @@ namespace Liminal
 		uint32_t  scancode;     // OS 고유 값. Liminal이 직접 만든 KeyUp이면 0
 		Modifiers mods;
 		bool      repeat;       // 누르고 있어서 반복된 KeyDown
+		bool      usedByIme;    // IME가 글자 입력에 쓴 KeyDown. 게임 조작에는 그대로 써도 되지만
+		                        // 입력란의 Backspace나 Enter 처리는 건너뛰어야 두 번 처리되지 않음
 	};
 
 	struct MouseMoveData
@@ -65,6 +70,13 @@ namespace Liminal
 		bool  precise;          // 트랙패드처럼 픽셀 단위로 오는 입력
 	};
 
+	struct TextData
+	{
+		char32_t codepoint;     // TextInput: 입력된 글자
+		int32_t  cursor;        // TextComposition: 조합 문자열 안의 커서 위치 (글자 단위)
+		char     utf8[64];      // 둘 다: '\0'으로 끝나는 UTF-8. 조합 문자열이 길면 글자 경계에서 잘림
+	};
+
 	struct Event
 	{
 		EventType type   = EventType::None;
@@ -79,6 +91,7 @@ namespace Liminal
 			MouseMoveData   motion;
 			MouseButtonData button;
 			WheelData       wheel;
+			TextData        text;
 		};
 	};
 }

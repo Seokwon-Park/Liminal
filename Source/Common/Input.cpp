@@ -2,13 +2,13 @@
 
 namespace Liminal::Internal
 {
-	void PushKey(Window* _window, Key _key, uint32_t _scancode, Modifiers _mods, bool _down, bool _repeat)
+	void PushKey(Window* _window, KeyData _data, bool _down)
 	{
 		auto& keys = WindowAccess::Keys(*_window);
-		const size_t index = static_cast<size_t>(_key);
+		const size_t index = static_cast<size_t>(_data.key);
 
 		// Unknown은 상태를 추적하지 않지만 이벤트는 보냄. 스캔코드를 보고 표에 추가할 수 있게
-		if (_key != Key::Unknown && index < keys.size())
+		if (_data.key != Key::Unknown && index < keys.size())
 		{
 			// 이미 떼어진 키의 KeyUp은 버림. OS와 보정 코드가 같은 KeyUp을 두 번 보낼 수 있음
 			if (!_down && !keys[index])
@@ -18,14 +18,14 @@ namespace Liminal::Internal
 
 			// 키를 누른 채 창으로 돌아오면 OS는 첫 KeyDown도 반복이라고 알려줌
 			// 이쪽에서는 이미 뗀 것으로 처리했으므로 직접 판단
-			_repeat = _down && keys[index];
+			_data.repeat = _down && keys[index];
 			keys[index] = _down;
 		}
 
 		Event event{};
 		event.type   = _down ? EventType::KeyDown : EventType::KeyUp;
 		event.window = _window->GetID();
-		event.key    = { _key, _scancode, _mods, _repeat };
+		event.key    = _data;
 		PushEvent(event);
 	}
 
@@ -75,7 +75,7 @@ namespace Liminal::Internal
 			const Key key = static_cast<Key>(i);
 			if (key != Key::Unknown)
 			{
-				PushKey(_window, key, 0, Mod::None, false, false);
+				PushKey(_window, { key, 0, Mod::None, false, false }, false);
 			}
 		}
 	}

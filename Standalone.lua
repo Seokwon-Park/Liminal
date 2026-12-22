@@ -5,3 +5,4 @@ workspace "Liminal"
 
 include "premake5.lua"
 include "Samples/Basic"
+include "Tests"

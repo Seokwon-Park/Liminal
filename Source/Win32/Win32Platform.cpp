@@ -70,7 +70,7 @@ namespace Liminal::Platform
 				if (!isDown)
 				{
 					// 눌려 있지 않던 키는 PushKey가 걸러 냄
-					Internal::PushKey(impl->owner, pair.key, 0, Win32::GetModifiers(), false, false);
+					Internal::PushKey(impl->owner, { pair.key, 0, Win32::GetModifiers(), false, false }, false);
 				}
 			}
 		}

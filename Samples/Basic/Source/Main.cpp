@@ -2,8 +2,16 @@
 
 #include <cstdio>
 
+#ifdef _WIN32
+#include <Windows.h>    // SetConsoleOutputCP
+#endif
+
 int main()
 {
+#ifdef _WIN32
+	SetConsoleOutputCP(CP_UTF8);    // 콘솔이 UTF-8 한글을 제대로 보여 주도록
+#endif
+
 	std::printf("%s\n", Liminal::GetVersionString());
 
 	if (!Liminal::Initialize())
@@ -22,6 +30,9 @@ int main()
 		Liminal::Shutdown();
 		return 1;
 	}
+
+	// (40, 40)에 입력란이 있다고 가정. 조합 창과 한자 후보 창이 이 근처에 뜸
+	window->SetTextInputRect(40, 40, 400, 28);
 
 	bool running = true;
 	while (running)
@@ -51,14 +62,27 @@ int main()
 				break;
 
 			case Liminal::EventType::KeyDown:
-				std::printf("[%8.3f] window %u  KeyDown  key=0x%02X scancode=0x%03X mods=0x%02X%s\n",
+				std::printf("[%8.3f] window %u  KeyDown  key=0x%02X scancode=0x%03X mods=0x%02X%s%s\n",
 					event.time, event.window, static_cast<unsigned>(event.key.key), event.key.scancode, event.key.mods,
-					event.key.repeat ? " (repeat)" : "");
+					event.key.repeat ? " (repeat)" : "", event.key.usedByIme ? " (IME)" : "");
 
 				// 상태 조회 확인용: W를 누른 채 Space
 				if (event.key.key == Liminal::Key::Space)
 				{
 					std::printf("            W held: %s\n", window->IsKeyDown(Liminal::Key::W) ? "yes" : "no");
+				}
+				// F1: 글자 입력 켜기/끄기. 끄면 한글 상태에서도 IME를 거치지 않음
+				if (event.key.key == Liminal::Key::F1)
+				{
+					if (window->IsTextInputActive())
+					{
+						window->StopTextInput();
+					}
+					else
+					{
+						window->StartTextInput();
+					}
+					std::printf("            text input: %s\n", window->IsTextInputActive() ? "on" : "off");
 				}
 				if (event.key.key == Liminal::Key::Escape)
 				{
@@ -69,6 +93,15 @@ int main()
 			case Liminal::EventType::KeyUp:
 				std::printf("[%8.3f] window %u  KeyUp    key=0x%02X scancode=0x%03X mods=0x%02X\n",
 					event.time, event.window, static_cast<unsigned>(event.key.key), event.key.scancode, event.key.mods);
+				break;
+
+			case Liminal::EventType::TextInput:
+				std::printf("[%8.3f] window %u  Text      U+%04X \"%s\"\n",
+					event.time, event.window, static_cast<unsigned>(event.text.codepoint), event.text.utf8);
+				break;
+
+			case Liminal::EventType::TextComposition:
+				std::printf("[%8.3f] window %u  Compose   \"%s\" cursor=%d\n", event.time, event.window, event.text.utf8, event.text.cursor);
 				break;
 
 			case Liminal::EventType::MouseButtonDown:
