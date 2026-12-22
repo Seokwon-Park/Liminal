@@ -6,7 +6,107 @@ namespace Liminal::Win32
 {
 	namespace
 	{
+		using Platform::WindowState;
+
 		Window::Impl* focusedImpl = nullptr;
+
+		Extent ToLogical(Extent _pixels, UINT _dpi)
+		{
+			return
+			{
+				MulDiv(_pixels.width, USER_DEFAULT_SCREEN_DPI, static_cast<int>(_dpi)),
+				MulDiv(_pixels.height, USER_DEFAULT_SCREEN_DPI, static_cast<int>(_dpi)),
+			};
+		}
+
+		void OnSize(Window::Impl* _impl, WPARAM _wParam, LPARAM _lParam)
+		{
+			const Window*     owner    = _impl->owner;
+			const WindowState previous = _impl->state;
+
+			if (_wParam == SIZE_MINIMIZED)
+			{
+				// 최소화하면 0x0이 옴. 스왑체인이 0 크기로 만들어지지 않도록 상태만 알림
+				_impl->state = WindowState::Minimized;
+				if (previous != WindowState::Minimized)
+				{
+					Internal::PushSimple(owner, EventType::WindowMinimize);
+				}
+				return;
+			}
+
+			const WindowState state     = _wParam == SIZE_MAXIMIZED ? WindowState::Maximized : WindowState::Normal;
+			const Extent      pixels    = { LOWORD(_lParam), HIWORD(_lParam) };
+			const Extent      logical   = ToLogical(pixels, _impl->dpi);
+			const bool pixelsChanged    = pixels != _impl->pixelSize;
+			const bool logicalChanged   = logical != _impl->logicalSize;
+
+			// 이벤트를 받은 와처가 크기나 상태를 조회할 수 있으므로 모두 갱신한 뒤에 보냄
+			_impl->state       = state;
+			_impl->pixelSize   = pixels;
+			_impl->logicalSize = logical;
+
+			if (previous != state && previous != WindowState::Normal)
+			{
+				Internal::PushSimple(owner, EventType::WindowRestore);
+			}
+			if (previous != state && state == WindowState::Maximized)
+			{
+				Internal::PushSimple(owner, EventType::WindowMaximize);
+			}
+			if (logicalChanged)
+			{
+				Internal::PushResize(owner, logical);
+			}
+			if (pixelsChanged)
+			{
+				Internal::PushFramebufferResize(owner, pixels);
+			}
+		}
+
+		void OnMove(Window::Impl* _impl)
+		{
+			// 최소화된 창은 (-32000, -32000)으로 옮겨짐
+			// 이때 WM_SIZE보다 먼저 오므로 _impl->state가 아니라 OS에 직접 물어봐야 함
+			if (IsIconic(_impl->hwnd))
+			{
+				return;
+			}
+
+			// _lParam은 클라이언트 영역의 위치이므로 바깥 테두리를 다시 구함
+			RECT rect{};
+			GetWindowRect(_impl->hwnd, &rect);
+			if (rect.left == _impl->x && rect.top == _impl->y)
+			{
+				return;
+			}
+
+			_impl->x = rect.left;
+			_impl->y = rect.top;
+			Internal::PushMove(_impl->owner, _impl->x, _impl->y);
+		}
+
+		void OnDpiChanged(Window::Impl* _impl, UINT _dpi, const RECT& _suggested)
+		{
+			const Extent logicalSize = _impl->logicalSize;
+
+			// 아래 SetWindowPos 안에서 WM_SIZE가 바로 오므로 새 DPI를 먼저 저장
+			_impl->dpi = _dpi;
+			Internal::PushContentScale(_impl->owner, Platform::GetContentScale(_impl));
+
+			// 위치는 OS가 추천한 값을 따르고, 크기는 논리 크기가 그대로 유지되도록 직접 계산
+			// 마우스로 끌 때는 WM_GETDPISCALEDSIZE 덕분에 추천 크기도 같은 값이지만
+			// SetPosition으로 옮길 때는 그 메시지가 오지 않아 추천 크기가 몇 픽셀 어긋남
+			SIZE size = { _suggested.right - _suggested.left, _suggested.bottom - _suggested.top };
+			if (_impl->state == WindowState::Normal)
+			{
+				size = GetOuterSize(_impl->hwnd, logicalSize, _dpi);
+			}
+			SetWindowPos(_impl->hwnd, nullptr, _suggested.left, _suggested.top, size.cx, size.cy,
+				SWP_NOZORDER | SWP_NOACTIVATE);
+
+			UpdateImePosition(_impl);
+		}
 
 		void OnKey(Window::Impl* _impl, WPARAM _wParam, LPARAM _lParam)
 		{
@@ -70,9 +170,11 @@ namespace Liminal::Win32
 			}
 
 			// 창 밖으로 끄는 동안 좌표가 음수일 수 있으므로 LOWORD를 쓰면 안 됨
+			// 메시지의 좌표는 픽셀이므로 논리 좌표로 변환
+			const float contentScale = Platform::GetContentScale(_impl);
 			Internal::PushMouseMove(_impl->owner,
-				static_cast<float>(GET_X_LPARAM(_lParam)),
-				static_cast<float>(GET_Y_LPARAM(_lParam)));
+				static_cast<float>(GET_X_LPARAM(_lParam)) / contentScale,
+				static_cast<float>(GET_Y_LPARAM(_lParam)) / contentScale);
 		}
 
 		float GetWheelSteps(WPARAM _wParam)
@@ -84,6 +186,32 @@ namespace Liminal::Win32
 		{
 			return GET_XBUTTON_WPARAM(_wParam) == XBUTTON1 ? MouseButton::X1 : MouseButton::X2;
 		}
+	}
+
+	// 클라이언트 영역이 _logicalSize가 되는 바깥 크기(픽셀)
+	SIZE GetOuterSize(HWND _hwnd, Extent _logicalSize, UINT _dpi)
+	{
+		RECT rect{};
+		rect.right  = MulDiv(_logicalSize.width, static_cast<int>(_dpi), USER_DEFAULT_SCREEN_DPI);
+		rect.bottom = MulDiv(_logicalSize.height, static_cast<int>(_dpi), USER_DEFAULT_SCREEN_DPI);
+		AdjustWindowRectExForDpi(&rect,
+			static_cast<DWORD>(GetWindowLongW(_hwnd, GWL_STYLE)), FALSE,
+			static_cast<DWORD>(GetWindowLongW(_hwnd, GWL_EXSTYLE)), _dpi);
+		return { rect.right - rect.left, rect.bottom - rect.top };
+	}
+
+	// 이벤트를 보내지 않고 현재 크기와 위치를 읽어 둠
+	void ReadGeometry(Window::Impl* _impl)
+	{
+		RECT client{};
+		GetClientRect(_impl->hwnd, &client);
+		_impl->pixelSize   = { client.right, client.bottom };
+		_impl->logicalSize = ToLogical(_impl->pixelSize, _impl->dpi);
+
+		RECT outer{};
+		GetWindowRect(_impl->hwnd, &outer);
+		_impl->x = outer.left;
+		_impl->y = outer.top;
 	}
 
 	Window::Impl* GetFocusedImpl()
@@ -123,10 +251,26 @@ namespace Liminal::Win32
 			return 0;
 
 		case WM_SIZE:
-			// TODO(M4): 최소화하면 0x0이 옴. 스왑체인까지 전달되지 않도록 WindowMinimize로 분리
-			impl->width  = LOWORD(_lParam);
-			impl->height = HIWORD(_lParam);
-			Internal::PushResize(impl->owner, impl->width, impl->height);
+			OnSize(impl, _wParam, _lParam);
+			return 0;
+
+		case WM_MOVE:
+			OnMove(impl);
+			return 0;
+
+		case WM_GETDPISCALEDSIZE:
+			// 배율이 다른 모니터로 끌어 갈 때 새 바깥 크기를 물어봄
+			// 기본 동작은 바깥 크기를 배율대로 늘리는데, 테두리 두께는 배율에 정확히 비례하지 않아
+			// 모니터를 오갈 때마다 창 크기가 조금씩 어긋남
+			if (impl->state != WindowState::Normal)
+			{
+				break;
+			}
+			*reinterpret_cast<SIZE*>(_lParam) = GetOuterSize(_hwnd, impl->logicalSize, static_cast<UINT>(_wParam));
+			return TRUE;
+
+		case WM_DPICHANGED:
+			OnDpiChanged(impl, HIWORD(_wParam), *reinterpret_cast<const RECT*>(_lParam));
 			return 0;
 
 		case WM_SETFOCUS:
@@ -256,14 +400,6 @@ namespace Liminal::Platform
 		}
 		const DWORD exStyle = WS_EX_APPWINDOW;
 
-		// 요청 크기는 클라이언트 영역이므로 테두리와 제목줄을 더한 바깥 크기로 변환
-		// TODO(M4): 지금은 시스템 DPI 기준. 창이 놓인 모니터의 DPI로 바꾸기
-		const UINT dpi = GetDpiForSystem();
-		RECT rect{};
-		rect.right  = MulDiv(_desc.width, static_cast<int>(dpi), USER_DEFAULT_SCREEN_DPI);
-		rect.bottom = MulDiv(_desc.height, static_cast<int>(dpi), USER_DEFAULT_SCREEN_DPI);
-		AdjustWindowRectExForDpi(&rect, style, FALSE, exStyle, dpi);
-
 		const std::wstring title = Win32::Utf8ToWide(_desc.title);
 
 		auto* impl  = new Window::Impl();
@@ -272,8 +408,7 @@ namespace Liminal::Platform
 
 		const HWND hwnd = CreateWindowExW(
 			exStyle, Win32::WindowClassName, title.c_str(), style,
-			CW_USEDEFAULT, CW_USEDEFAULT,
-			rect.right - rect.left, rect.bottom - rect.top,
+			CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
 			nullptr, nullptr, GetModuleHandleW(nullptr),
 			impl);      // WM_NCCREATE의 lpCreateParams로 전달됨
 
@@ -283,11 +418,14 @@ namespace Liminal::Platform
 			return nullptr;
 		}
 
-		// 숨긴 채로 만들면 WM_SIZE가 아직 오지 않을 수 있으므로 직접 읽어 둠
-		RECT client{};
-		GetClientRect(hwnd, &client);
-		impl->width  = client.right;
-		impl->height = client.bottom;
+		// 어느 모니터에 만들어질지는 OS가 정하므로, 만든 뒤에 그 모니터의 배율로 크기를 정함
+		// 아직 사용하는 쪽에 창을 돌려주기 전이므로 크기 이벤트가 나가지 않도록 잠시 연결을 끊음
+		SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+		impl->dpi = GetDpiForWindow(hwnd);
+		const SIZE outer = Win32::GetOuterSize(hwnd, { _desc.width, _desc.height }, impl->dpi);
+		SetWindowPos(hwnd, nullptr, 0, 0, outer.cx, outer.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+		SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(impl));
+		Win32::ReadGeometry(impl);
 
 		if (_desc.visible)
 		{
@@ -319,7 +457,57 @@ namespace Liminal::Platform
 
 	Extent GetWindowSize(const Window::Impl* _impl)
 	{
-		return { _impl->width, _impl->height };
+		return _impl->logicalSize;
+	}
+
+	Extent GetFramebufferSize(const Window::Impl* _impl)
+	{
+		return _impl->pixelSize;
+	}
+
+	float GetContentScale(const Window::Impl* _impl)
+	{
+		return static_cast<float>(_impl->dpi) / static_cast<float>(USER_DEFAULT_SCREEN_DPI);
+	}
+
+	void SetWindowSize(Window::Impl* _impl, Extent _size)
+	{
+		const SIZE outer = Win32::GetOuterSize(_impl->hwnd, _size, _impl->dpi);
+		SetWindowPos(_impl->hwnd, nullptr, 0, 0, outer.cx, outer.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+	}
+
+	void GetWindowPosition(const Window::Impl* _impl, int32_t& _outX, int32_t& _outY)
+	{
+		_outX = _impl->x;
+		_outY = _impl->y;
+	}
+
+	void SetWindowPosition(Window::Impl* _impl, int32_t _x, int32_t _y)
+	{
+		SetWindowPos(_impl->hwnd, nullptr, _x, _y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+	}
+
+	WindowState GetWindowState(const Window::Impl* _impl)
+	{
+		return _impl->state;
+	}
+
+	bool IsWindowFocused(const Window::Impl* _impl)
+	{
+		return Win32::GetFocusedImpl() == _impl;
+	}
+
+	void ApplyWindowCommand(Window::Impl* _impl, WindowCommand _command)
+	{
+		switch (_command)
+		{
+		case WindowCommand::Show:     ShowWindow(_impl->hwnd, SW_SHOW);     break;
+		case WindowCommand::Hide:     ShowWindow(_impl->hwnd, SW_HIDE);     break;
+		case WindowCommand::Focus:    SetForegroundWindow(_impl->hwnd);     break;
+		case WindowCommand::Minimize: ShowWindow(_impl->hwnd, SW_MINIMIZE); break;
+		case WindowCommand::Maximize: ShowWindow(_impl->hwnd, SW_MAXIMIZE); break;
+		case WindowCommand::Restore:  ShowWindow(_impl->hwnd, SW_RESTORE);  break;
+		}
 	}
 
 	void SetWindowTitle(Window::Impl* _impl, const char* _title)

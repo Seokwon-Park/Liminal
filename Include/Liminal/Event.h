@@ -15,7 +15,13 @@ namespace Liminal
 		None,
 
 		WindowClose,        // 닫기 요청. 실제로 닫을지는 사용하는 쪽이 결정
-		WindowResize,       // size
+		WindowResize,       // size. 논리 크기
+		FramebufferResize,  // size. 픽셀 크기. 스왑체인은 이쪽을 따라야 함
+		WindowMove,         // position
+		ContentScaleChange, // contentScale. 배율이 다른 모니터로 옮기거나 Windows 배율 설정을 바꿈
+		WindowMinimize,     // 최소화 중에는 크기 이벤트가 오지 않음 (0x0이 전달되지 않음)
+		WindowMaximize,
+		WindowRestore,      // 최소화나 최대화가 풀림. 최대화 창을 되살리면 WindowMaximize가 이어서 옴
 		WindowFocus,
 		WindowBlur,         // 이 이벤트 전에 눌려 있던 키와 버튼의 Up이 모두 들어옴
 
@@ -41,6 +47,12 @@ namespace Liminal
 		int32_t height;
 	};
 
+	struct PositionData
+	{
+		int32_t x;              // 창 바깥 테두리의 왼쪽 위. 화면 픽셀 좌표
+		int32_t y;
+	};
+
 	struct KeyData
 	{
 		Key       key;          // 표에 없는 키는 Unknown. scancode로 구분
@@ -53,7 +65,7 @@ namespace Liminal
 
 	struct MouseMoveData
 	{
-		float x;                // 클라이언트 영역 픽셀, 좌상단 원점
+		float x;                // 클라이언트 영역 논리 좌표, 좌상단 원점. 픽셀은 GetContentScale을 곱함
 		float y;                // 버튼을 누른 채 창 밖으로 나가면 음수나 창보다 큰 값도 가능
 	};
 
@@ -87,6 +99,8 @@ namespace Liminal
 		union
 		{
 			ResizeData      size;
+			PositionData    position;
+			float           contentScale;   // 픽셀 / 논리. 1.0 = 96 DPI
 			KeyData         key;
 			MouseMoveData   motion;
 			MouseButtonData button;

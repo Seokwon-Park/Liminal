@@ -14,12 +14,19 @@ namespace Liminal
 	{
 		Window* owner  = nullptr;   // 이벤트에 창 ID를 넣기 위해 필요
 		HWND    hwnd   = nullptr;
-		int32_t width  = 0;         // 클라이언트 영역 픽셀 크기
-		int32_t height = 0;
+
+		// 마지막으로 알린 값. 바뀐 것만 이벤트를 보내기 위해 저장
+		Platform::WindowState state = Platform::WindowState::Normal;
+		UINT    dpi = USER_DEFAULT_SCREEN_DPI;
+		Extent  logicalSize;        // 클라이언트 영역
+		Extent  pixelSize;
+		int32_t x = 0;              // 바깥 테두리, 화면 픽셀
+		int32_t y = 0;
+
 		bool    cursorTracked = false;  // TrackMouseEvent를 요청해 둔 상태 = 커서가 창 안에 있음
 
 		bool    systemImeUI = true;     // WindowDesc::systemImeUI
-		RECT    textInputRect{};        // 조합 창과 후보 창을 둘 위치
+		RECT    textInputRect{};        // 조합 창과 후보 창을 둘 위치 (논리)
 		wchar_t highSurrogate = 0;      // WM_CHAR로 앞쪽 절반만 온 UTF-16 서로게이트
 	};
 }
@@ -35,6 +42,9 @@ namespace Liminal::Win32
 	Window::Impl* GetFocusedImpl();     // 키보드 포커스를 가진 Liminal 창. 없으면 nullptr
 
 	void          DetachImpl(Window::Impl* _impl);
+
+	SIZE GetOuterSize(HWND _hwnd, Extent _logicalSize, UINT _dpi);
+	void ReadGeometry(Window::Impl* _impl);
 
 	Key       ScancodeToKey(uint32_t _scancode);                // 스캔코드(8비트) | extended(KF_EXTENDED)
 	uint32_t  VirtualKeyToScancode(UINT _virtualKey);           // 위와 같은 형식. 모르는 키는 0

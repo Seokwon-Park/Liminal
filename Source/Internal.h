@@ -5,6 +5,23 @@
 // OS 폴더가 구현하고 Common이 호출
 namespace Liminal::Platform
 {
+	enum class WindowState
+	{
+		Normal,
+		Minimized,
+		Maximized,
+	};
+
+	enum class WindowCommand
+	{
+		Show,
+		Hide,
+		Focus,
+		Minimize,
+		Maximize,
+		Restore,
+	};
+
 	bool Init();
 	void Shutdown();
 	void PumpEvents(double _timeoutSeconds);    // 0: 기다리지 않음, 음수: 무한 대기
@@ -15,7 +32,15 @@ namespace Liminal::Platform
 	Window::Impl* CreateWindowImpl(Window* _owner, const WindowDesc& _desc);
 	void          DestroyWindowImpl(Window::Impl* _impl);
 	NativeHandle  GetNativeHandle(const Window::Impl* _impl);
-	Extent        GetWindowSize(const Window::Impl* _impl);
+	Extent        GetWindowSize(const Window::Impl* _impl);         // 논리
+	Extent        GetFramebufferSize(const Window::Impl* _impl);    // 픽셀
+	float         GetContentScale(const Window::Impl* _impl);
+	void          SetWindowSize(Window::Impl* _impl, Extent _size); // 논리
+	void          GetWindowPosition(const Window::Impl* _impl, int32_t& _outX, int32_t& _outY);
+	void          SetWindowPosition(Window::Impl* _impl, int32_t _x, int32_t _y);
+	WindowState   GetWindowState(const Window::Impl* _impl);
+	bool          IsWindowFocused(const Window::Impl* _impl);
+	void          ApplyWindowCommand(Window::Impl* _impl, WindowCommand _command);
 	void          SetWindowTitle(Window::Impl* _impl, const char* _title);
 	void          SetTextInputActive(Window::Impl* _impl, bool _active);
 	void          SetTextInputRect(Window::Impl* _impl, int32_t _x, int32_t _y, int32_t _width, int32_t _height);
@@ -43,7 +68,10 @@ namespace Liminal
 namespace Liminal::Internal
 {
 	void PushSimple(const Window* _window, EventType _type);
-	void PushResize(const Window* _window, int32_t _width, int32_t _height);
+	void PushResize(const Window* _window, Extent _size);               // 논리
+	void PushFramebufferResize(const Window* _window, Extent _size);    // 픽셀
+	void PushMove(const Window* _window, int32_t _x, int32_t _y);
+	void PushContentScale(const Window* _window, float _contentScale);
 
 	// 입력 상태를 갱신하고 이벤트를 넣음
 	// _data.repeat는 OS가 알려준 값. 상태를 추적하는 키는 무시하고 직접 판단
@@ -68,4 +96,5 @@ namespace Liminal::Internal
 	bool PopEvent(Event& _outEvent);
 	bool HasEvents();
 	void ClearEvents();
+	void SetWatcher(EventWatcher _watcher, void* _userData);
 }

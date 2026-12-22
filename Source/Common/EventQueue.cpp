@@ -14,19 +14,50 @@ namespace Liminal::Internal
 		size_t head  = 0;   // 다음에 꺼낼 칸
 		size_t count = 0;   // 들어 있는 개수
 
+		EventWatcher watcher = nullptr;
+		void*        watcherUserData = nullptr;
+
 		// _index번째로 오래된 이벤트
 		Event& At(size_t _index)
 		{
 			return events[(head + _index) % Capacity];
 		}
 
+		// 버려도 되는 이벤트인지 확인
+		// 창을 끄는 동안에는 PollEvents가 돌아오지 않아 이동과 크기 이벤트가 계속 쌓임
+		// 이런 값은 마지막 것만 맞으면 되므로 뒤에 같은 종류가 있으면 버릴 수 있음
+		bool IsDroppable(size_t _index)
+		{
+			const Event& event = At(_index);
+			switch (event.type)
+			{
+			case EventType::MouseMove:
+				return true;    // 현재 위치는 GetCursorPosition으로도 알 수 있음
+
+			case EventType::WindowMove:
+			case EventType::WindowResize:
+			case EventType::FramebufferResize:
+				for (size_t i = _index + 1; i < count; ++i)
+				{
+					if (At(i).type == event.type && At(i).window == event.window)
+					{
+						return true;
+					}
+				}
+				return false;
+
+			default:
+				return false;
+			}
+		}
+
 		// 가득 찼을 때 하나를 버림
-		// KeyUp이나 MouseButtonUp을 버리면 눌린 채로 남으므로 가장 오래된 MouseMove를 먼저 버림
+		// KeyUp이나 WindowClose를 버리면 안 되므로 버려도 되는 것 중 가장 오래된 것을 고름
 		void DropOne()
 		{
 			for (size_t i = 0; i < count; ++i)
 			{
-				if (At(i).type != EventType::MouseMove)
+				if (!IsDroppable(i))
 				{
 					continue;
 				}
@@ -40,7 +71,7 @@ namespace Liminal::Internal
 				return;
 			}
 
-			// MouseMove가 없으면 가장 오래된 것을 버림
+			// 버려도 되는 것이 없으면 가장 오래된 것을 버림
 			head = (head + 1) % Capacity;
 			--count;
 		}
@@ -49,6 +80,11 @@ namespace Liminal::Internal
 	void PushEvent(Event _event)
 	{
 		_event.time = GetTime();
+
+		if (watcher != nullptr)
+		{
+			watcher(_event, watcherUserData);
+		}
 
 		if (count == Capacity)
 		{
@@ -67,12 +103,39 @@ namespace Liminal::Internal
 		PushEvent(event);
 	}
 
-	void PushResize(const Window* _window, int32_t _width, int32_t _height)
+	void PushResize(const Window* _window, Extent _size)
 	{
 		Event event{};
 		event.type   = EventType::WindowResize;
 		event.window = _window->GetID();
-		event.size   = { _width, _height };
+		event.size   = { _size.width, _size.height };
+		PushEvent(event);
+	}
+
+	void PushFramebufferResize(const Window* _window, Extent _size)
+	{
+		Event event{};
+		event.type   = EventType::FramebufferResize;
+		event.window = _window->GetID();
+		event.size   = { _size.width, _size.height };
+		PushEvent(event);
+	}
+
+	void PushMove(const Window* _window, int32_t _x, int32_t _y)
+	{
+		Event event{};
+		event.type     = EventType::WindowMove;
+		event.window   = _window->GetID();
+		event.position = { _x, _y };
+		PushEvent(event);
+	}
+
+	void PushContentScale(const Window* _window, float _contentScale)
+	{
+		Event event{};
+		event.type         = EventType::ContentScaleChange;
+		event.window       = _window->GetID();
+		event.contentScale = _contentScale;
 		PushEvent(event);
 	}
 
@@ -98,5 +161,11 @@ namespace Liminal::Internal
 	{
 		head  = 0;
 		count = 0;
+	}
+
+	void SetWatcher(EventWatcher _watcher, void* _userData)
+	{
+		watcher         = _watcher;
+		watcherUserData = _userData;
 	}
 }

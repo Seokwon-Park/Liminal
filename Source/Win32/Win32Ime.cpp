@@ -136,7 +136,12 @@ namespace Liminal::Win32
 			return;
 		}
 
-		const RECT& rect = _impl->textInputRect;
+		const auto toPixels = [_impl](LONG _value)
+		{
+			return static_cast<LONG>(MulDiv(_value, static_cast<int>(_impl->dpi), USER_DEFAULT_SCREEN_DPI));
+		};
+		const RECT& logical = _impl->textInputRect;
+		const RECT  rect    = { toPixels(logical.left), toPixels(logical.top), toPixels(logical.right), toPixels(logical.bottom) };
 
 		// 조합 창은 입력란의 왼쪽 위에
 		COMPOSITIONFORM composition{};

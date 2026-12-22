@@ -6,6 +6,15 @@
 #include <Windows.h>    // SetConsoleOutputCP
 #endif
 
+// 큐를 거치지 않고 바로 불림. 창 테두리를 끄는 동안에도 계속 출력되는지 큐 이벤트와 비교
+static void OnEvent(const Liminal::Event& _event, void*)
+{
+	if (_event.type == Liminal::EventType::FramebufferResize)
+	{
+		std::printf("[%8.3f] watcher   Framebuffer %d x %d\n", _event.time, _event.size.width, _event.size.height);
+	}
+}
+
 int main()
 {
 #ifdef _WIN32
@@ -31,6 +40,13 @@ int main()
 		return 1;
 	}
 
+	const Liminal::Extent size        = window->GetSize();
+	const Liminal::Extent framebuffer = window->GetFramebufferSize();
+	std::printf("size %d x %d, framebuffer %d x %d, scale %.2f\n",
+		size.width, size.height, framebuffer.width, framebuffer.height, window->GetContentScale());
+
+	Liminal::SetEventWatcher(OnEvent);
+
 	// (40, 40)에 입력란이 있다고 가정. 조합 창과 한자 후보 창이 이 근처에 뜸
 	window->SetTextInputRect(40, 40, 400, 28);
 
@@ -50,7 +66,31 @@ int main()
 				break;
 
 			case Liminal::EventType::WindowResize:
-				std::printf("[%8.3f] window %u  Resize %d x %d\n", event.time, event.window, event.size.width, event.size.height);
+				std::printf("[%8.3f] window %u  Resize %d x %d (logical)\n", event.time, event.window, event.size.width, event.size.height);
+				break;
+
+			case Liminal::EventType::FramebufferResize:
+				std::printf("[%8.3f] window %u  Framebuffer %d x %d (pixels)\n", event.time, event.window, event.size.width, event.size.height);
+				break;
+
+			case Liminal::EventType::WindowMove:
+				std::printf("[%8.3f] window %u  Move %d, %d\n", event.time, event.window, event.position.x, event.position.y);
+				break;
+
+			case Liminal::EventType::ContentScaleChange:
+				std::printf("[%8.3f] window %u  Scale %.2f\n", event.time, event.window, event.contentScale);
+				break;
+
+			case Liminal::EventType::WindowMinimize:
+				std::printf("[%8.3f] window %u  Minimize\n", event.time, event.window);
+				break;
+
+			case Liminal::EventType::WindowMaximize:
+				std::printf("[%8.3f] window %u  Maximize\n", event.time, event.window);
+				break;
+
+			case Liminal::EventType::WindowRestore:
+				std::printf("[%8.3f] window %u  Restore\n", event.time, event.window);
 				break;
 
 			case Liminal::EventType::WindowFocus:
@@ -83,6 +123,22 @@ int main()
 						window->StartTextInput();
 					}
 					std::printf("            text input: %s\n", window->IsTextInputActive() ? "on" : "off");
+				}
+				// F2: 최대화/복원, F3: 논리 크기 800 x 600
+				if (event.key.key == Liminal::Key::F2)
+				{
+					if (window->IsMaximized())
+					{
+						window->Restore();
+					}
+					else
+					{
+						window->Maximize();
+					}
+				}
+				if (event.key.key == Liminal::Key::F3)
+				{
+					window->SetSize({ 800, 600 });
 				}
 				if (event.key.key == Liminal::Key::Escape)
 				{

@@ -1,16 +1,10 @@
 #include "TestFramework.h"
-#include "TestWindow.h"
-#include "Win32/Win32Common.h"
+#include "Win32TestWindow.h"
 
 using namespace Liminal;
 
 namespace
 {
-	HWND GetHwnd(const TestWindow& _test)
-	{
-		return static_cast<HWND>(_test.window->GetNativeHandle().win32.hwnd);
-	}
-
 	LPARAM KeyDownParam(uint32_t _scancode, bool _repeat = false)
 	{
 		return 1 | (static_cast<LPARAM>(_scancode) << 16) | (_repeat ? 1LL << 30 : 0);
@@ -175,7 +169,8 @@ TEST(Win32Mouse, NegativePositionAndWheel)
 	float x = 0.0f;
 	float y = 0.0f;
 	test.window->GetCursorPosition(x, y);
-	CHECK(x == -25.0f && y == -40.0f);
+	const float contentScale = test.window->GetContentScale();
+	CHECK(x == -25.0f / contentScale && y == -40.0f / contentScale);
 	test.Pump();
 
 	SendMessageW(GetHwnd(test), WM_MOUSEWHEEL, MAKEWPARAM(0, -120), 0);

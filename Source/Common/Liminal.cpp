@@ -38,6 +38,7 @@ namespace Liminal
 		}
 
 		Internal::ClearEvents();
+		Internal::SetWatcher(nullptr, nullptr);
 		Platform::Shutdown();
 		initialized = false;
 	}
@@ -56,6 +57,11 @@ namespace Liminal
 	bool NextEvent(Event& _outEvent)
 	{
 		return Internal::PopEvent(_outEvent);
+	}
+
+	void SetEventWatcher(EventWatcher _watcher, void* _userData)
+	{
+		Internal::SetWatcher(_watcher, _userData);
 	}
 
 	double GetTime()

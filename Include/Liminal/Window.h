@@ -14,12 +14,14 @@ namespace Liminal
 	{
 		int32_t width  = 0;
 		int32_t height = 0;
+
+		bool operator==(const Extent&) const = default;
 	};
 
 	struct WindowDesc
 	{
 		const char* title     = "Liminal";  // UTF-8
-		int32_t     width     = 1280;       // 클라이언트 영역, 96 DPI 기준 논리 크기
+		int32_t     width     = 1280;       // 클라이언트 영역, 논리 크기
 		int32_t     height    = 720;
 		bool        resizable = true;
 		bool        visible   = true;
@@ -45,9 +47,33 @@ namespace Liminal
 
 		WindowID     GetID() const { return id; }
 		NativeHandle GetNativeHandle() const;
-		Extent       GetSize() const;       // 클라이언트 영역의 실제 픽셀 크기
 
 		void SetTitle(const char* _title);  // UTF-8
+
+		// 논리 단위는 배율 100%(96 DPI) 기준 길이. 배율 150%에서 논리 100 = 픽셀 150
+		// UI 배치와 마우스 좌표는 논리, 스왑체인과 뷰포트는 픽셀을 사용
+		// 최소화 중에는 최소화하기 직전의 크기를 돌려줌
+		Extent GetSize() const;                 // 클라이언트 영역, 논리
+		Extent GetFramebufferSize() const;      // 클라이언트 영역, 픽셀
+		float  GetContentScale() const;         // 픽셀 / 논리
+
+		// 창 위치만 화면 픽셀 좌표
+		// 모니터마다 배율이 다르면 화면 전체에 통하는 논리 좌표를 정할 수 없음
+		void GetPosition(int32_t& _outX, int32_t& _outY) const;
+
+		// 최소화나 최대화 상태에서는 무시됨. 먼저 Restore할 것
+		void SetSize(Extent _size);             // 클라이언트 영역, 논리
+		void SetPosition(int32_t _x, int32_t _y);
+
+		void Show();
+		void Hide();
+		void Focus();       // 다른 프로그램을 쓰는 중이면 OS가 거절하고 작업 표시줄만 깜빡일 수 있음
+		void Minimize();
+		void Maximize();
+		void Restore();     // 최대화된 창을 최소화했다면 최대화 상태로 돌아감
+		bool IsMinimized() const;   // 최소화 중에는 렌더링을 쉬는 것을 권장
+		bool IsMaximized() const;
+		bool IsFocused() const;
 
 		// 현재 입력 상태. OS를 부르지 않고 이벤트로 갱신해 둔 값을 읽음
 		// 주의: 큐에서 꺼낸 시점이 아니라 PollEvents/WaitEvents가 끝난 시점의 상태
@@ -61,7 +87,7 @@ namespace Liminal
 		void StopTextInput();   // 조합 중이던 글자는 취소됨
 		bool IsTextInputActive() const { return textInputActive; }
 
-		// 입력란의 위치 (클라이언트 영역 픽셀). 조합 창과 후보 창이 이 근처에 뜸
+		// 입력란의 위치 (클라이언트 영역 논리 좌표). 조합 창과 후보 창이 이 근처에 뜸
 		void SetTextInputRect(int32_t _x, int32_t _y, int32_t _width, int32_t _height);
 
 		void  SetUserPointer(void* _pointer) { userPointer = _pointer; }

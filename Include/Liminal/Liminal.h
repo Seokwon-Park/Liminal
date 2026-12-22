@@ -18,5 +18,12 @@ namespace Liminal
 	void WaitEvents(double _timeoutSeconds = -1.0); // OS 메시지가 올 때까지 대기 (툴용). 음수면 무한 대기
 	bool NextEvent(Event& _outEvent);               // 큐에서 하나 꺼냄. 비어 있으면 false
 
+	// 이벤트가 생기는 순간, 큐에 들어가기 전에 바로 불림
+	// Windows에서 창 테두리나 제목줄을 끄는 동안에는 PollEvents가 돌아오지 않지만 이 콜백은 계속 불림
+	// => FramebufferResize를 받아 그 자리에서 다시 그리거나 렌더 스레드에 새 크기를 넘기는 데 사용
+	// 주의: OS 콜백 안에서 불리므로 여기서 창을 만들거나 Destroy하면 안 됨
+	using EventWatcher = void (*)(const Event& _event, void* _userData);
+	void SetEventWatcher(EventWatcher _watcher, void* _userData = nullptr);     // nullptr이면 해제
+
 	double GetTime();       // Initialize 이후 경과 시간(초). 초기화 전에는 0
 }
