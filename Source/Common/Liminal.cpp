@@ -64,6 +64,29 @@ namespace Liminal
 		Internal::SetWatcher(_watcher, _userData);
 	}
 
+	bool SetClipboardText(const char* _text)
+	{
+		return Platform::SetClipboardText(_text);
+	}
+
+	const char* GetClipboardText()
+	{
+		// 반환한 포인터가 다음 호출 전까지 유효하도록 보관
+		static std::string text;
+		text = Platform::GetClipboardText();
+		return text.c_str();
+	}
+
+	size_t GetMonitors(MonitorInfo* _outMonitors, size_t _capacity)
+	{
+		return Platform::GetMonitors(_outMonitors, _capacity);
+	}
+
+	void GetGlobalCursorPosition(int32_t& _outX, int32_t& _outY)
+	{
+		Platform::GetGlobalCursorPosition(_outX, _outY);
+	}
+
 	double GetTime()
 	{
 		if (!initialized)

@@ -49,13 +49,41 @@ namespace Liminal::Internal
 
 	void PushMouseMove(Window* _window, float _x, float _y)
 	{
+		float previousX = 0.0f;
+		float previousY = 0.0f;
+		_window->GetCursorPosition(previousX, previousY);
+
+		const bool  known = WindowAccess::CursorKnown(*_window);
+		const float dx    = known ? _x - previousX : 0.0f;
+		const float dy    = known ? _y - previousY : 0.0f;
+
+		// 창 배치가 바뀌면 OS가 움직이지 않은 커서의 이동 메시지를 보내기도 함
+		if (known && dx == 0.0f && dy == 0.0f)
+		{
+			return;
+		}
 		WindowAccess::SetCursor(*_window, _x, _y);
 
 		Event event{};
 		event.type   = EventType::MouseMove;
 		event.window = _window->GetID();
-		event.motion = { _x, _y };
+		event.motion = { _x, _y, dx, dy };
 		PushEvent(event);
+	}
+
+	void PushMouseDelta(const Window* _window, float _dx, float _dy)
+	{
+		Event event{};
+		event.type   = EventType::MouseMove;
+		event.window = _window->GetID();
+		event.motion = { 0.0f, 0.0f, _dx, _dy };
+		_window->GetCursorPosition(event.motion.x, event.motion.y);
+		PushEvent(event);
+	}
+
+	void ForgetCursor(Window* _window)
+	{
+		WindowAccess::CursorKnown(*_window) = false;
 	}
 
 	void PushWheel(const Window* _window, float _dx, float _dy, bool _precise)

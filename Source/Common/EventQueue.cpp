@@ -139,6 +139,13 @@ namespace Liminal::Internal
 		PushEvent(event);
 	}
 
+	void PushMonitorsChanged()
+	{
+		Event event{};
+		event.type = EventType::MonitorsChanged;
+		PushEvent(event);
+	}
+
 	bool PopEvent(Event& _outEvent)
 	{
 		if (count == 0)

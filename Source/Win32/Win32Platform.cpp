@@ -32,6 +32,21 @@ namespace Liminal::Win32
 		wide.pop_back();    // std::wstring이 종료 문자를 따로 관리하므로 제거
 		return wide;
 	}
+
+	std::string WideToUtf8(std::wstring_view _wide)
+	{
+		if (_wide.empty())
+		{
+			return {};
+		}
+
+		const int wideLength = static_cast<int>(_wide.size());
+		const int length = WideCharToMultiByte(CP_UTF8, 0, _wide.data(), wideLength, nullptr, 0, nullptr, nullptr);
+
+		std::string utf8(static_cast<size_t>(length), '\0');
+		WideCharToMultiByte(CP_UTF8, 0, _wide.data(), wideLength, utf8.data(), length, nullptr, nullptr);
+		return utf8;
+	}
 }
 
 namespace Liminal::Platform
@@ -92,11 +107,23 @@ namespace Liminal::Platform
 		windowClass.hIcon         = LoadIconW(nullptr, IDI_APPLICATION);
 		windowClass.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
 		windowClass.lpszClassName = Win32::WindowClassName;
-		return RegisterClassExW(&windowClass) != 0;
+		if (RegisterClassExW(&windowClass) == 0)
+		{
+			return false;
+		}
+
+		if (!Win32::InitClipboard())
+		{
+			UnregisterClassW(Win32::WindowClassName, GetModuleHandleW(nullptr));
+			return false;
+		}
+		return true;
 	}
 
 	void Shutdown()
 	{
+		Win32::ShutdownClipboard();
+
 		// 이 클래스로 만든 창이 남아 있으면 실패함
 		[[maybe_unused]] const BOOL unregistered = UnregisterClassW(Win32::WindowClassName, GetModuleHandleW(nullptr));
 		assert(unregistered && "Shutdown 전에 모든 Window를 Destroy해야 함");
@@ -120,6 +147,11 @@ namespace Liminal::Platform
 		}
 
 		ReleaseMissedKeys();
+		Win32::FlushMonitorsChanged();
+
+		// 포커스를 얻는 순간이 아니라 여기서 고정
+		// 제목줄을 눌러 돌아온 경우 바로 고정하면 커서가 튀어 창을 끌 수 없음
+		Win32::UpdateCursorLock();
 	}
 
 	uint64_t GetTimerValue()

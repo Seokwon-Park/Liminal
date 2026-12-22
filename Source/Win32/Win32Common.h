@@ -5,6 +5,7 @@
 #include <imm.h>
 
 #include <string>
+#include <string_view>
 
 #include "Internal.h"
 
@@ -24,6 +25,8 @@ namespace Liminal
 		int32_t y = 0;
 
 		bool    cursorTracked = false;  // TrackMouseEvent를 요청해 둔 상태 = 커서가 창 안에 있음
+		HCURSOR cursor = nullptr;       // 클라이언트 영역에서 보일 모양
+		bool    focusOnShow = true;     // WindowDesc::focusOnShow
 
 		bool    systemImeUI = true;     // WindowDesc::systemImeUI
 		RECT    textInputRect{};        // 조합 창과 후보 창을 둘 위치 (논리)
@@ -36,6 +39,7 @@ namespace Liminal::Win32
 	inline constexpr wchar_t WindowClassName[] = L"LiminalWindow";
 
 	std::wstring Utf8ToWide(const char* _utf8);
+	std::string  WideToUtf8(std::wstring_view _wide);
 
 	LRESULT CALLBACK WindowProc(HWND _hwnd, UINT _message, WPARAM _wParam, LPARAM _lParam);
 
@@ -49,6 +53,20 @@ namespace Liminal::Win32
 	Key       ScancodeToKey(uint32_t _scancode);                // 스캔코드(8비트) | extended(KF_EXTENDED)
 	uint32_t  VirtualKeyToScancode(UINT _virtualKey);           // 위와 같은 형식. 모르는 키는 0
 	Modifiers GetModifiers();
+
+	// 커서 (Win32Cursor.cpp)
+	void UpdateCursorLock();                        // 포커스와 CursorMode에 맞게 고정하거나 풂
+	void ApplyCursor(const Window::Impl* _impl);    // 모양과 숨김을 OS에 적용
+	void OnRawInput(const Window::Impl* _impl, LPARAM _lParam);
+
+	// 클립보드 (Win32Clipboard.cpp)
+	bool InitClipboard();
+	void ShutdownClipboard();
+
+	// 모니터 (Win32Monitor.cpp)
+	// OS 메시지는 창마다 하나씩 오므로 표시만 해 두고 PumpEvents 끝에서 한 번만 알림
+	void MarkMonitorsChanged();
+	void FlushMonitorsChanged();
 
 	// 글자 입력 (Win32Ime.cpp)
 	void PushUtf16(Window::Impl* _impl, wchar_t _unit);

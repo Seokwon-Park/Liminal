@@ -5,8 +5,34 @@
 
 #include <Liminal/Liminal.h>
 
+#ifdef _WIN32
+#include <Windows.h>
+
+// 화면과 클립보드가 분리된 공간으로 옮겨서 실행
+// 테스트 창이 쓰던 창의 포커스를 빼앗거나 클립보드를 덮어쓰지 않음
+static bool EnterPrivateDesktop()
+{
+	const HWINSTA station = CreateWindowStationW(nullptr, 0, WINSTA_ALL_ACCESS, nullptr);
+	if (station == nullptr || !SetProcessWindowStation(station))
+	{
+		return false;
+	}
+
+	const HDESK desktop = CreateDesktopW(L"LiminalTests", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+	return desktop != nullptr && SetThreadDesktop(desktop);
+}
+#endif
+
 int main(int _argc, char** _argv)
 {
+#ifdef _WIN32
+	if (!EnterPrivateDesktop())
+	{
+		std::fprintf(stderr, "EnterPrivateDesktop failed (%lu)\n", GetLastError());
+		return 1;
+	}
+#endif
+
 	if (!Liminal::Initialize())
 	{
 		std::fprintf(stderr, "Liminal::Initialize failed\n");

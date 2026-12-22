@@ -1,6 +1,7 @@
 #include <Liminal/Liminal.h>
 
 #include <cstdio>
+#include <iterator>
 
 #ifdef _WIN32
 #include <Windows.h>    // SetConsoleOutputCP
@@ -45,11 +46,22 @@ int main()
 	std::printf("size %d x %d, framebuffer %d x %d, scale %.2f\n",
 		size.width, size.height, framebuffer.width, framebuffer.height, window->GetContentScale());
 
+	Liminal::MonitorInfo monitors[8];
+	const size_t monitorCount = Liminal::GetMonitors(monitors, std::size(monitors));
+	for (size_t i = 0; i < monitorCount && i < std::size(monitors); ++i)
+	{
+		const Liminal::MonitorInfo& monitor = monitors[i];
+		std::printf("monitor %s  %d, %d  %d x %d  work %d x %d  scale %.2f%s\n",
+			monitor.name, monitor.x, monitor.y, monitor.width, monitor.height,
+			monitor.workWidth, monitor.workHeight, monitor.contentScale, monitor.primary ? " (primary)" : "");
+	}
+
 	Liminal::SetEventWatcher(OnEvent);
 
 	// (40, 40)에 입력란이 있다고 가정. 조합 창과 한자 후보 창이 이 근처에 뜸
 	window->SetTextInputRect(40, 40, 400, 28);
 
+	int  cursorShape = 0;
 	bool running = true;
 	while (running)
 	{
@@ -79,6 +91,10 @@ int main()
 
 			case Liminal::EventType::ContentScaleChange:
 				std::printf("[%8.3f] window %u  Scale %.2f\n", event.time, event.window, event.contentScale);
+				break;
+
+			case Liminal::EventType::MonitorsChanged:
+				std::printf("[%8.3f] MonitorsChanged\n", event.time);
 				break;
 
 			case Liminal::EventType::WindowMinimize:
@@ -140,6 +156,24 @@ int main()
 				{
 					window->SetSize({ 800, 600 });
 				}
+				// F4: 카메라 조작 모드 (커서를 숨기고 고정)
+				if (event.key.key == Liminal::Key::F4)
+				{
+					const bool locked = window->GetCursorMode() == Liminal::CursorMode::Locked;
+					window->SetCursorMode(locked ? Liminal::CursorMode::Normal : Liminal::CursorMode::Locked);
+					std::printf("            cursor: %s\n", locked ? "normal" : "locked");
+				}
+				// F5: 클립보드의 글자 출력, F6: 커서 모양 바꾸기
+				if (event.key.key == Liminal::Key::F5)
+				{
+					std::printf("            clipboard: %s\n", Liminal::GetClipboardText());
+				}
+				if (event.key.key == Liminal::Key::F6)
+				{
+					cursorShape = (cursorShape + 1) % static_cast<int>(Liminal::CursorShape::Count);
+					window->SetCursorShape(static_cast<Liminal::CursorShape>(cursorShape));
+					std::printf("            cursor shape: %d\n", cursorShape);
+				}
 				if (event.key.key == Liminal::Key::Escape)
 				{
 					running = false;
@@ -171,8 +205,12 @@ int main()
 				break;
 
 			case Liminal::EventType::MouseMove:
-				// 이동은 너무 많으므로 왼쪽 버튼으로 끌 때만 출력
-				if (window->IsMouseButtonDown(Liminal::MouseButton::Left))
+				// 이동은 너무 많으므로 카메라 조작 모드이거나 왼쪽 버튼으로 끌 때만 출력
+				if (window->GetCursorMode() == Liminal::CursorMode::Locked)
+				{
+					std::printf("[%8.3f] window %u  Look dx=%+.0f dy=%+.0f\n", event.time, event.window, event.motion.dx, event.motion.dy);
+				}
+				else if (window->IsMouseButtonDown(Liminal::MouseButton::Left))
 				{
 					std::printf("[%8.3f] window %u  Drag %.0f, %.0f\n", event.time, event.window, event.motion.x, event.motion.y);
 				}

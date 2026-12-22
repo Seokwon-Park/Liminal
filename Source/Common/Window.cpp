@@ -1,5 +1,7 @@
 #include "Internal.h"
 
+#include <algorithm>
+
 namespace Liminal
 {
 	namespace
@@ -119,6 +121,32 @@ namespace Liminal
 	bool Window::IsFocused() const
 	{
 		return Platform::IsWindowFocused(impl);
+	}
+
+	void Window::SetOpacity(float _opacity)
+	{
+		Platform::SetWindowOpacity(impl, std::clamp(_opacity, 0.0f, 1.0f));
+	}
+
+	void Window::SetCursorShape(CursorShape _shape)
+	{
+		if (_shape < CursorShape::Count)
+		{
+			Platform::SetCursorShape(impl, _shape);
+		}
+	}
+
+	void Window::SetCursorMode(CursorMode _mode)
+	{
+		if (_mode == cursorMode)
+		{
+			return;
+		}
+
+		// 고정하는 동안 커서가 가운데로 옮겨졌을 수 있음. 그 차이가 이동량으로 나가면 안 됨
+		Internal::ForgetCursor(this);
+		cursorMode = _mode;
+		Platform::UpdateCursorMode(impl);
 	}
 
 	void Window::SetTitle(const char* _title)

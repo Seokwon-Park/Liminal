@@ -2,6 +2,8 @@
 
 #include "Liminal/Liminal.h"
 
+#include <string>
+
 // OS 폴더가 구현하고 Common이 호출
 namespace Liminal::Platform
 {
@@ -42,8 +44,16 @@ namespace Liminal::Platform
 	bool          IsWindowFocused(const Window::Impl* _impl);
 	void          ApplyWindowCommand(Window::Impl* _impl, WindowCommand _command);
 	void          SetWindowTitle(Window::Impl* _impl, const char* _title);
+	void          SetWindowOpacity(Window::Impl* _impl, float _opacity);
+	void          SetCursorShape(Window::Impl* _impl, CursorShape _shape);
+	void          UpdateCursorMode(Window::Impl* _impl);    // Window::GetCursorMode가 바뀐 뒤에 호출
 	void          SetTextInputActive(Window::Impl* _impl, bool _active);
 	void          SetTextInputRect(Window::Impl* _impl, int32_t _x, int32_t _y, int32_t _width, int32_t _height);
+
+	bool        SetClipboardText(const char* _text);
+	std::string GetClipboardText();
+	size_t      GetMonitors(MonitorInfo* _outMonitors, size_t _capacity);
+	void        GetGlobalCursorPosition(int32_t& _outX, int32_t& _outY);
 }
 
 namespace Liminal
@@ -55,10 +65,13 @@ namespace Liminal
 		static auto& Buttons(Window& _window) { return _window.buttons; }
 		static bool& Composing(Window& _window) { return _window.composing; }
 
+		static bool& CursorKnown(Window& _window) { return _window.cursorKnown; }
+
 		static void SetCursor(Window& _window, float _x, float _y)
 		{
 			_window.cursorX = _x;
 			_window.cursorY = _y;
+			_window.cursorKnown = true;
 		}
 	};
 }
@@ -72,12 +85,15 @@ namespace Liminal::Internal
 	void PushFramebufferResize(const Window* _window, Extent _size);    // 픽셀
 	void PushMove(const Window* _window, int32_t _x, int32_t _y);
 	void PushContentScale(const Window* _window, float _contentScale);
+	void PushMonitorsChanged();
 
 	// 입력 상태를 갱신하고 이벤트를 넣음
 	// _data.repeat는 OS가 알려준 값. 상태를 추적하는 키는 무시하고 직접 판단
 	void PushKey(Window* _window, KeyData _data, bool _down);
 	void PushMouseButton(Window* _window, MouseButton _button, Modifiers _mods, bool _down);
 	void PushMouseMove(Window* _window, float _x, float _y);
+	void PushMouseDelta(const Window* _window, float _dx, float _dy);   // 커서를 고정한 동안의 이동량
+	void ForgetCursor(Window* _window);     // 다음 MouseMove의 이동량을 0으로 만듦
 	void PushWheel(const Window* _window, float _dx, float _dy, bool _precise);
 
 	// OS 계층은 코드포인트(UTF-32)로 넘기고, UTF-8 변환과 제어 문자 제거는 Common이 담당

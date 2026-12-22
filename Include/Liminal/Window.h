@@ -18,8 +18,35 @@ namespace Liminal
 		bool operator==(const Extent&) const = default;
 	};
 
+	enum class CursorShape : uint8_t
+	{
+		Arrow,
+		IBeam,
+		Crosshair,
+		Hand,
+		ResizeEW,
+		ResizeNS,
+		ResizeNWSE,
+		ResizeNESW,
+		ResizeAll,
+		NotAllowed,
+		Wait,
+
+		Count,
+	};
+
+	enum class CursorMode : uint8_t
+	{
+		Normal,
+		Hidden,     // 창 위에서만 숨김. 움직임은 Normal과 같음
+		Locked,     // 숨기고 제자리에 고정. 1인칭 카메라나 에디터 뷰포트 회전에 사용
+		            // 포커스를 잃으면 잠시 풀렸다가 돌아오면 다시 고정됨
+	};
+
 	struct WindowDesc
 	{
+		static constexpr int32_t DefaultPosition = INT32_MIN;
+
 		const char* title     = "Liminal";  // UTF-8
 		int32_t     width     = 1280;       // 클라이언트 영역, 논리 크기
 		int32_t     height    = 720;
@@ -30,6 +57,16 @@ namespace Liminal
 		// false: OS는 그리지 않음. TextComposition을 받아 입력란에 직접 그려야 함
 		// 한자 후보 창은 어느 쪽이든 OS가 그림
 		bool        systemImeUI = true;
+
+		// 바깥 테두리의 왼쪽 위, 화면 픽셀. 둘 다 지정해야 적용되고, 아니면 OS가 정함
+		int32_t     x = DefaultPosition;
+		int32_t     y = DefaultPosition;
+
+		// GUI에서 떼어 낸 패널처럼 보조로 쓰는 창을 위한 옵션
+		bool        decorated   = true;     // false: 제목줄과 테두리 없음
+		bool        taskbar     = true;     // false: 작업 표시줄과 Alt+Tab에 나타나지 않음
+		bool        focusOnShow = true;     // false: 창을 띄울 때 포커스를 가져가지 않음
+		bool        topmost     = false;    // 항상 다른 창 위에 표시
 	};
 
 	// 생성자가 private이므로 Create/Destroy로만 만들고 지움
@@ -75,6 +112,12 @@ namespace Liminal
 		bool IsMaximized() const;
 		bool IsFocused() const;
 
+		void SetOpacity(float _opacity);    // 0(투명) ~ 1(불투명)
+
+		void       SetCursorShape(CursorShape _shape);  // 클라이언트 영역에서만 적용
+		void       SetCursorMode(CursorMode _mode);
+		CursorMode GetCursorMode() const { return cursorMode; }
+
 		// 현재 입력 상태. OS를 부르지 않고 이벤트로 갱신해 둔 값을 읽음
 		// 주의: 큐에서 꺼낸 시점이 아니라 PollEvents/WaitEvents가 끝난 시점의 상태
 		bool IsKeyDown(Key _key) const;
@@ -107,6 +150,8 @@ namespace Liminal
 		std::array<bool, static_cast<size_t>(MouseButton::Count)> buttons{};
 		float cursorX = 0.0f;
 		float cursorY = 0.0f;
+		bool  cursorKnown = false;      // cursorX, cursorY로 이동량을 계산해도 되는지
+		CursorMode cursorMode = CursorMode::Normal;
 		bool  textInputActive = true;
 		bool  composing = false;        // 마지막으로 보낸 TextComposition이 빈 문자열이 아니었음
 	};

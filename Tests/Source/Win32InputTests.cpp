@@ -218,6 +218,9 @@ TEST(Win32Text, StopBlocksTextAndStartRestoresIt)
 	TestWindow test;
 	const HWND hwnd = GetHwnd(test);
 
+	// Main.cpp가 만드는 테스트용 데스크톱에는 IME가 없어서 다시 켜지는지 확인할 수 없음
+	const bool hasIme = ImmGetDefaultIMEWnd(hwnd) != nullptr;
+
 	test.window->StopTextInput();
 	CHECK(ImmGetContext(hwnd) == nullptr);      // IME가 창에서 떨어짐
 	SendMessageW(hwnd, WM_CHAR, 'a', 0);
@@ -225,7 +228,7 @@ TEST(Win32Text, StopBlocksTextAndStartRestoresIt)
 
 	test.window->StartTextInput();
 	const HIMC context = ImmGetContext(hwnd);
-	CHECK(context != nullptr);
+	CHECK(context != nullptr || !hasIme);
 	ImmReleaseContext(hwnd, context);
 	SendMessageW(hwnd, WM_CHAR, 'a', 0);
 	CHECK(test.Pump().size() == 1);

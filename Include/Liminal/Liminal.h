@@ -2,6 +2,7 @@
 
 #include "Liminal/Event.h"
 #include "Liminal/Keys.h"
+#include "Liminal/Monitor.h"
 #include "Liminal/NativeHandle.h"
 #include "Liminal/Window.h"
 
@@ -24,6 +25,13 @@ namespace Liminal
 	// 주의: OS 콜백 안에서 불리므로 여기서 창을 만들거나 Destroy하면 안 됨
 	using EventWatcher = void (*)(const Event& _event, void* _userData);
 	void SetEventWatcher(EventWatcher _watcher, void* _userData = nullptr);     // nullptr이면 해제
+
+	// UTF-8. 줄바꿈은 변환하지 않으므로 다른 프로그램에서 복사한 글에는 "\r\n"이 들어 있을 수 있음
+	bool        SetClipboardText(const char* _text);
+	const char* GetClipboardText();     // 다음 호출 전까지 유효. 글자가 없으면 ""
+
+	// 화면 픽셀 좌표. 커서가 창 밖에 있어도 동작
+	void GetGlobalCursorPosition(int32_t& _outX, int32_t& _outY);
 
 	double GetTime();       // Initialize 이후 경과 시간(초). 초기화 전에는 0
 }

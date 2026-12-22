@@ -92,6 +92,8 @@ namespace Liminal::Win32
 
 			// 아래 SetWindowPos 안에서 WM_SIZE가 바로 오므로 새 DPI를 먼저 저장
 			_impl->dpi = _dpi;
+			Internal::ForgetCursor(_impl->owner);   // 논리 좌표의 기준이 바뀜
+			MarkMonitorsChanged();                  // 배율 설정만 바꿔도 이 메시지가 옴
 			Internal::PushContentScale(_impl->owner, Platform::GetContentScale(_impl));
 
 			// 위치는 OS가 추천한 값을 따르고, 크기는 논리 크기가 그대로 유지되도록 직접 계산
@@ -167,6 +169,12 @@ namespace Liminal::Win32
 
 				_impl->cursorTracked = true;
 				Internal::PushSimple(_impl->owner, EventType::MouseEnter);
+			}
+
+			// Locked에서는 WM_INPUT으로 이동량만 받음
+			if (_impl->owner->GetCursorMode() == CursorMode::Locked)
+			{
+				return;
 			}
 
 			// 창 밖으로 끄는 동안 좌표가 음수일 수 있으므로 LOWORD를 쓰면 안 됨
@@ -290,6 +298,7 @@ namespace Liminal::Win32
 			{
 				focusedImpl = nullptr;
 			}
+			UpdateCursorLock();     // 다른 프로그램으로 간 커서를 붙잡고 있으면 안 됨
 			Internal::PushSimple(impl->owner, EventType::WindowBlur);
 			return 0;
 
@@ -301,6 +310,31 @@ namespace Liminal::Win32
 		case WM_ERASEBKGND:
 			// 배경은 렌더러가 그림. OS가 지우면 크기를 바꿀 때 깜빡임
 			return 1;
+
+		case WM_DISPLAYCHANGE:
+			MarkMonitorsChanged();
+			break;
+
+		case WM_SETTINGCHANGE:
+			if (_wParam == SPI_SETWORKAREA)
+			{
+				MarkMonitorsChanged();
+			}
+			break;
+
+		case WM_SETCURSOR:
+			// 커서가 움직일 때마다 어떤 모양으로 할지 물어봄
+			// 테두리 위에서는 크기 조절 화살표가 나와야 하므로 DefWindowProc에 맡김
+			if (LOWORD(_lParam) == HTCLIENT)
+			{
+				ApplyCursor(impl);
+				return TRUE;
+			}
+			break;
+
+		case WM_INPUT:
+			OnRawInput(impl, _lParam);
+			break;      // DefWindowProc이 입력 버퍼를 정리함
 
 		// 키보드. SYS 계열은 Alt를 누른 상태이거나 F10
 		case WM_KEYDOWN:
@@ -363,6 +397,7 @@ namespace Liminal::Win32
 
 		case WM_MOUSELEAVE:
 			impl->cursorTracked = false;
+			Internal::ForgetCursor(impl->owner);
 			Internal::PushSimple(impl->owner, EventType::MouseLeave);
 			return 0;
 
@@ -386,6 +421,7 @@ namespace Liminal::Win32
 		{
 			focusedImpl = nullptr;
 		}
+		UpdateCursorLock();
 	}
 }
 
@@ -393,22 +429,34 @@ namespace Liminal::Platform
 {
 	Window::Impl* CreateWindowImpl(Window* _owner, const WindowDesc& _desc)
 	{
-		DWORD style = WS_OVERLAPPEDWINDOW;
-		if (!_desc.resizable)
+		DWORD style = _desc.decorated ? WS_OVERLAPPEDWINDOW : WS_POPUP;
+		if (_desc.decorated && !_desc.resizable)
 		{
 			style &= ~static_cast<DWORD>(WS_THICKFRAME | WS_MAXIMIZEBOX);
 		}
-		const DWORD exStyle = WS_EX_APPWINDOW;
+
+		// WS_EX_TOOLWINDOW: 작업 표시줄과 Alt+Tab에 나타나지 않음
+		DWORD exStyle = _desc.taskbar ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW;
+		if (_desc.topmost)
+		{
+			exStyle |= WS_EX_TOPMOST;
+		}
 
 		const std::wstring title = Win32::Utf8ToWide(_desc.title);
 
 		auto* impl  = new Window::Impl();
 		impl->owner = _owner;
 		impl->systemImeUI = _desc.systemImeUI;
+		impl->focusOnShow = _desc.focusOnShow;
+		impl->cursor      = LoadCursorW(nullptr, IDC_ARROW);
+
+		const bool hasPosition = _desc.x != WindowDesc::DefaultPosition && _desc.y != WindowDesc::DefaultPosition;
 
 		const HWND hwnd = CreateWindowExW(
 			exStyle, Win32::WindowClassName, title.c_str(), style,
-			CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+			hasPosition ? _desc.x : CW_USEDEFAULT,
+			hasPosition ? _desc.y : CW_USEDEFAULT,
+			0, 0,       // 크기는 아래에서 정함
 			nullptr, nullptr, GetModuleHandleW(nullptr),
 			impl);      // WM_NCCREATE의 lpCreateParams로 전달됨
 
@@ -418,18 +466,27 @@ namespace Liminal::Platform
 			return nullptr;
 		}
 
-		// 어느 모니터에 만들어질지는 OS가 정하므로, 만든 뒤에 그 모니터의 배율로 크기를 정함
+		// 어느 모니터에 놓이는지는 만든 뒤에 알 수 있으므로 그 모니터의 배율로 크기를 정함
+		// 두 모니터에 걸치면 크기를 바꾼 뒤에 배율이 달라질 수 있어 한 번 더 확인
 		// 아직 사용하는 쪽에 창을 돌려주기 전이므로 크기 이벤트가 나가지 않도록 잠시 연결을 끊음
 		SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+		for (int i = 0; i < 2; ++i)
+		{
+			const UINT dpi   = GetDpiForWindow(hwnd);
+			const SIZE outer = Win32::GetOuterSize(hwnd, { _desc.width, _desc.height }, dpi);
+			SetWindowPos(hwnd, nullptr, 0, 0, outer.cx, outer.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+			if (GetDpiForWindow(hwnd) == dpi)
+			{
+				break;
+			}
+		}
 		impl->dpi = GetDpiForWindow(hwnd);
-		const SIZE outer = Win32::GetOuterSize(hwnd, { _desc.width, _desc.height }, impl->dpi);
-		SetWindowPos(hwnd, nullptr, 0, 0, outer.cx, outer.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 		SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(impl));
 		Win32::ReadGeometry(impl);
 
 		if (_desc.visible)
 		{
-			ShowWindow(hwnd, SW_SHOW);
+			ApplyWindowCommand(impl, WindowCommand::Show);
 		}
 
 		return impl;
@@ -501,7 +558,7 @@ namespace Liminal::Platform
 	{
 		switch (_command)
 		{
-		case WindowCommand::Show:     ShowWindow(_impl->hwnd, SW_SHOW);     break;
+		case WindowCommand::Show:     ShowWindow(_impl->hwnd, _impl->focusOnShow ? SW_SHOW : SW_SHOWNA); break;
 		case WindowCommand::Hide:     ShowWindow(_impl->hwnd, SW_HIDE);     break;
 		case WindowCommand::Focus:    SetForegroundWindow(_impl->hwnd);     break;
 		case WindowCommand::Minimize: ShowWindow(_impl->hwnd, SW_MINIMIZE); break;
@@ -513,6 +570,18 @@ namespace Liminal::Platform
 	void SetWindowTitle(Window::Impl* _impl, const char* _title)
 	{
 		SetWindowTextW(_impl->hwnd, Win32::Utf8ToWide(_title).c_str());
+	}
+
+	void SetWindowOpacity(Window::Impl* _impl, float _opacity)
+	{
+		// 완전히 불투명하면 WS_EX_LAYERED를 끔. 켜 두면 합성 비용이 더 듦
+		const LONG style   = GetWindowLongW(_impl->hwnd, GWL_EXSTYLE);
+		const bool layered = _opacity < 1.0f;
+		SetWindowLongW(_impl->hwnd, GWL_EXSTYLE, layered ? style | WS_EX_LAYERED : style & ~WS_EX_LAYERED);
+		if (layered)
+		{
+			SetLayeredWindowAttributes(_impl->hwnd, 0, static_cast<BYTE>(_opacity * 255.0f + 0.5f), LWA_ALPHA);
+		}
 	}
 
 	void SetTextInputActive(Window::Impl* _impl, bool _active)
