@@ -426,3 +426,10 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# Liminal: premake 출력물 (GenProjects.bat으로 재생성)
+Build/
+*.sln
+*.slnx
+*.vcxproj
+*.vcxproj.filters
