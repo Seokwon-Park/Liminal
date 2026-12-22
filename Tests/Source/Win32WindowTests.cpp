@@ -63,6 +63,25 @@ TEST(Win32Window, SetSizeAndPosition)
 	CHECK(events[0].position.x == 123 && events[0].position.y == 145);
 }
 
+TEST(Win32Window, FramebufferSizeAndContentPosition)
+{
+	TestWindow test;
+	test.window->SetFramebufferSize({ 401, 303 });      // 배율 150%에서는 논리 정수로 나타낼 수 없는 크기
+	CHECK(test.window->GetFramebufferSize() == Extent(401, 303));
+	CHECK(GetClientSize(GetHwnd(test)) == Extent(401, 303));
+
+	int32_t x = 0;
+	int32_t y = 0;
+	test.window->SetContentPosition(234, 156);
+	test.window->GetContentPosition(x, y);
+	CHECK(x == 234 && y == 156);
+
+	int32_t outerX = 0;
+	int32_t outerY = 0;
+	test.window->GetPosition(outerX, outerY);
+	CHECK(outerX < x && outerY < y);                    // 테두리와 제목줄만큼 바깥
+}
+
 // 실제 최소화. SW_SHOWMINNOACTIVE는 쓰던 창의 포커스를 빼앗지 않음
 TEST(Win32Window, MinimizeSendsNoSizeOrPosition)
 {

@@ -33,5 +33,9 @@ namespace Liminal
 	// 화면 픽셀 좌표. 커서가 창 밖에 있어도 동작
 	void GetGlobalCursorPosition(int32_t& _outX, int32_t& _outY);
 
+	// 화면 좌표(창 위치, 모니터, 전역 커서)의 단위가 픽셀인지. Windows와 X11은 true
+	// macOS는 화면 좌표도 논리 단위라 false. 화면 좌표와 창 크기를 함께 계산하는 GUI 백엔드에서 사용
+	bool DesktopUsesPixels();
+
 	double GetTime();       // Initialize 이후 경과 시간(초). 초기화 전에는 0
 }

@@ -47,7 +47,9 @@ namespace Liminal::Win32
 
 	void          DetachImpl(Window::Impl* _impl);
 
-	SIZE GetOuterSize(HWND _hwnd, Extent _logicalSize, UINT _dpi);
+	Extent ToPixels(Extent _logical, UINT _dpi);
+	RECT   GetOuterRect(HWND _hwnd, const RECT& _client, UINT _dpi);    // 클라이언트 영역에 테두리를 더함
+	SIZE   GetOuterSize(HWND _hwnd, Extent _logicalSize, UINT _dpi);
 	void ReadGeometry(Window::Impl* _impl);
 
 	Key       ScancodeToKey(uint32_t _scancode);                // 스캔코드(8비트) | extended(KF_EXTENDED)
@@ -71,6 +73,7 @@ namespace Liminal::Win32
 	// 글자 입력 (Win32Ime.cpp)
 	void PushUtf16(Window::Impl* _impl, wchar_t _unit);
 	void SetImeEnabled(Window::Impl* _impl, bool _enabled);
+	void FinishComposition(const Window::Impl* _impl, DWORD _action);   // CPS_COMPLETE 또는 CPS_CANCEL
 	void UpdateImePosition(const Window::Impl* _impl);
 
 	// true면 처리가 끝난 것이므로 WindowProc은 0을 반환

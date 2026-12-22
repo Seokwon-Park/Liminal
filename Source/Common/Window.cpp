@@ -78,6 +78,27 @@ namespace Liminal
 		}
 	}
 
+	void Window::SetFramebufferSize(Extent _size)
+	{
+		if (Platform::GetWindowState(impl) == Platform::WindowState::Normal)
+		{
+			Platform::SetFramebufferSize(impl, _size);
+		}
+	}
+
+	void Window::GetContentPosition(int32_t& _outX, int32_t& _outY) const
+	{
+		Platform::GetContentPosition(impl, _outX, _outY);
+	}
+
+	void Window::SetContentPosition(int32_t _x, int32_t _y)
+	{
+		if (Platform::GetWindowState(impl) == Platform::WindowState::Normal)
+		{
+			Platform::SetContentPosition(impl, _x, _y);
+		}
+	}
+
 	void Window::Show()
 	{
 		Platform::ApplyWindowCommand(impl, Platform::WindowCommand::Show);
@@ -193,6 +214,17 @@ namespace Liminal
 		// 조합이 취소되었다는 이벤트까지 나간 뒤에 꺼야 함
 		Platform::SetTextInputActive(impl, false);
 		textInputActive = false;
+	}
+
+	void Window::CommitComposition()
+	{
+		if (!composing)
+		{
+			return;
+		}
+
+		Platform::CommitComposition(impl);
+		Internal::PushComposition(this, nullptr, 0, 0);     // IME가 끝났다고 알리지 않은 경우를 대비
 	}
 
 	void Window::SetTextInputRect(int32_t _x, int32_t _y, int32_t _width, int32_t _height)

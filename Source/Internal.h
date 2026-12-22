@@ -37,9 +37,12 @@ namespace Liminal::Platform
 	Extent        GetWindowSize(const Window::Impl* _impl);         // 논리
 	Extent        GetFramebufferSize(const Window::Impl* _impl);    // 픽셀
 	float         GetContentScale(const Window::Impl* _impl);
-	void          SetWindowSize(Window::Impl* _impl, Extent _size); // 논리
+	void          SetWindowSize(Window::Impl* _impl, Extent _size);         // 논리
+	void          SetFramebufferSize(Window::Impl* _impl, Extent _size);    // 픽셀
 	void          GetWindowPosition(const Window::Impl* _impl, int32_t& _outX, int32_t& _outY);
 	void          SetWindowPosition(Window::Impl* _impl, int32_t _x, int32_t _y);
+	void          GetContentPosition(const Window::Impl* _impl, int32_t& _outX, int32_t& _outY);
+	void          SetContentPosition(Window::Impl* _impl, int32_t _x, int32_t _y);
 	WindowState   GetWindowState(const Window::Impl* _impl);
 	bool          IsWindowFocused(const Window::Impl* _impl);
 	void          ApplyWindowCommand(Window::Impl* _impl, WindowCommand _command);
@@ -48,12 +51,14 @@ namespace Liminal::Platform
 	void          SetCursorShape(Window::Impl* _impl, CursorShape _shape);
 	void          UpdateCursorMode(Window::Impl* _impl);    // Window::GetCursorMode가 바뀐 뒤에 호출
 	void          SetTextInputActive(Window::Impl* _impl, bool _active);
+	void          CommitComposition(Window::Impl* _impl);     // 확정된 글자를 돌아오기 전에 PushText로 보냄
 	void          SetTextInputRect(Window::Impl* _impl, int32_t _x, int32_t _y, int32_t _width, int32_t _height);
 
 	bool        SetClipboardText(const char* _text);
 	std::string GetClipboardText();
 	size_t      GetMonitors(MonitorInfo* _outMonitors, size_t _capacity);
 	void        GetGlobalCursorPosition(int32_t& _outX, int32_t& _outY);
+	bool        DesktopUsesPixels();
 }
 
 namespace Liminal
@@ -90,10 +95,10 @@ namespace Liminal::Internal
 	// 입력 상태를 갱신하고 이벤트를 넣음
 	// _data.repeat는 OS가 알려준 값. 상태를 추적하는 키는 무시하고 직접 판단
 	void PushKey(Window* _window, KeyData _data, bool _down);
-	void PushMouseButton(Window* _window, MouseButton _button, Modifiers _mods, bool _down);
+	void PushMouseButton(Window* _window, MouseButton _button, Modifiers _mods, bool _down, bool _canceled = false);
 	void PushMouseMove(Window* _window, float _x, float _y);
 	void PushMouseDelta(const Window* _window, float _dx, float _dy);   // 커서를 고정한 동안의 이동량
-	void ForgetCursor(Window* _window);     // 다음 MouseMove의 이동량을 0으로 만듦
+	void ForgetCursor(Window* _window);     // 다음 MouseMove는 같은 자리여도 보내고 이동량은 0
 	void PushWheel(const Window* _window, float _dx, float _dy, bool _precise);
 
 	// OS 계층은 코드포인트(UTF-32)로 넘기고, UTF-8 변환과 제어 문자 제거는 Common이 담당
@@ -105,7 +110,7 @@ namespace Liminal::Internal
 
 	// 눌려 있는 것을 모두 뗌. OS가 Up을 보내 주지 않는 상황에서 사용
 	void ReleaseAllKeys(Window* _window);
-	void ReleaseAllMouseButtons(Window* _window);
+	void ReleaseAllMouseButtons(Window* _window);       // canceled로 표시됨
 	bool AnyMouseButtonDown(const Window* _window);
 
 	void PushEvent(Event _event);

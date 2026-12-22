@@ -80,6 +80,8 @@ namespace Liminal
 	{
 		MouseButton button;
 		Modifiers   mods;
+		bool        canceled;   // 포커스나 마우스 캡처를 잃어 Liminal이 대신 만든 MouseButtonUp
+		                        // 사용자가 뗀 것이 아니므로 클릭으로 처리하지 말 것
 	};
 
 	struct WheelData

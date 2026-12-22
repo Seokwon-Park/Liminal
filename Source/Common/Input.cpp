@@ -29,7 +29,7 @@ namespace Liminal::Internal
 		PushEvent(event);
 	}
 
-	void PushMouseButton(Window* _window, MouseButton _button, Modifiers _mods, bool _down)
+	void PushMouseButton(Window* _window, MouseButton _button, Modifiers _mods, bool _down, bool _canceled)
 	{
 		auto& buttons = WindowAccess::Buttons(*_window);
 		const size_t index = static_cast<size_t>(_button);
@@ -43,7 +43,7 @@ namespace Liminal::Internal
 		Event event{};
 		event.type   = _down ? EventType::MouseButtonDown : EventType::MouseButtonUp;
 		event.window = _window->GetID();
-		event.button = { _button, _mods };
+		event.button = { _button, _mods, _canceled };
 		PushEvent(event);
 	}
 
@@ -112,7 +112,7 @@ namespace Liminal::Internal
 	{
 		for (size_t i = 0; i < static_cast<size_t>(MouseButton::Count); ++i)
 		{
-			PushMouseButton(_window, static_cast<MouseButton>(i), Mod::None, false);
+			PushMouseButton(_window, static_cast<MouseButton>(i), Mod::None, false, true);
 		}
 	}
 

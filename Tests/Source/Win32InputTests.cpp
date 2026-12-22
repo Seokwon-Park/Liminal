@@ -109,7 +109,7 @@ TEST(Win32Key, FocusLossReleasesEverythingBeforeBlur)
 	std::vector<Event> events = test.Pump();
 	REQUIRE(events.size() == 3);
 	CHECK(events[0].type == EventType::KeyUp);
-	CHECK(events[1].type == EventType::MouseButtonUp);
+	CHECK(events[1].type == EventType::MouseButtonUp && events[1].button.canceled);
 	CHECK(events[2].type == EventType::WindowBlur);
 	CHECK(GetCapture() == nullptr);
 
@@ -148,6 +148,12 @@ TEST(Win32Mouse, CaptureLastsUntilLastButton)
 	CHECK(GetCapture() == hwnd);
 	SendMessageW(hwnd, WM_RBUTTONUP, 0, 0);
 	CHECK(GetCapture() == nullptr);
+
+	// 사용자가 직접 뗀 것은 취소가 아님
+	for (const Event& event : test.Pump())
+	{
+		CHECK(event.type != EventType::MouseButtonUp || !event.button.canceled);
+	}
 }
 
 TEST(Win32Mouse, LosingCaptureReleasesButtons)
@@ -232,6 +238,25 @@ TEST(Win32Text, StopBlocksTextAndStartRestoresIt)
 	ImmReleaseContext(hwnd, context);
 	SendMessageW(hwnd, WM_CHAR, 'a', 0);
 	CHECK(test.Pump().size() == 1);
+}
+
+TEST(Win32Text, CompositionEndsBeforePressAndBlur)
+{
+	TestWindow test;
+	for (const UINT message : { static_cast<UINT>(WM_LBUTTONDOWN), static_cast<UINT>(WM_KILLFOCUS) })
+	{
+		Internal::PushComposition(test.window, U"하", 1, 1);
+		test.Pump();
+
+		SendMessageW(GetHwnd(test), message, 0, 0);
+		const std::vector<Event> events = test.Pump();
+		REQUIRE(events.size() >= 2);
+		CHECK(events[0].type == EventType::TextComposition && events[0].text.utf8[0] == '\0');
+		CHECK(events[1].type != EventType::TextComposition);
+	}
+
+	test.window->CommitComposition();       // 조합 중이 아니면 아무 일도 없음
+	CHECK(test.Pump().empty());
 }
 
 TEST(Win32Text, UniChar)

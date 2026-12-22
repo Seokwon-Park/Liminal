@@ -98,9 +98,14 @@ namespace Liminal
 		// 모니터마다 배율이 다르면 화면 전체에 통하는 논리 좌표를 정할 수 없음
 		void GetPosition(int32_t& _outX, int32_t& _outY) const;
 
+		// 테두리를 뺀 클라이언트 영역의 왼쪽 위. 최소화 중에는 의미 없는 값
+		void GetContentPosition(int32_t& _outX, int32_t& _outY) const;
+
 		// 최소화나 최대화 상태에서는 무시됨. 먼저 Restore할 것
 		void SetSize(Extent _size);             // 클라이언트 영역, 논리
+		void SetFramebufferSize(Extent _size);  // 클라이언트 영역, 픽셀. 논리 단위의 반올림 오차가 없음
 		void SetPosition(int32_t _x, int32_t _y);
+		void SetContentPosition(int32_t _x, int32_t _y);
 
 		void Show();
 		void Hide();
@@ -128,6 +133,10 @@ namespace Liminal
 		// 게임 플레이 중에는 끄고, 입력란에 포커스가 있을 때만 켜는 것을 권장
 		void StartTextInput();
 		void StopTextInput();   // 조합 중이던 글자는 취소됨
+
+		// 조합 중이던 글자를 그대로 확정. TextInput과 빈 TextComposition이 큐에 들어감
+		// 마우스 버튼을 누르거나 포커스를 잃을 때는 저절로 확정되므로, 단축키로 저장할 때처럼 직접 끝내야 할 때만 사용
+		void CommitComposition();
 		bool IsTextInputActive() const { return textInputActive; }
 
 		// 입력란의 위치 (클라이언트 영역 논리 좌표). 조합 창과 후보 창이 이 근처에 뜸

@@ -104,6 +104,19 @@ TEST(Win32Cursor, MoveDelta)
 	CHECK(moves[2].motion.dx == 0.0f && moves[2].motion.dy == 0.0f);
 }
 
+// 창이 커서를 따라 움직이면 창 안의 좌표가 같아도 이동 이벤트가 와야 함
+TEST(Win32Cursor, MoveAfterWindowMoved)
+{
+	TestWindow test;
+	const HWND hwnd = GetHwnd(test);
+
+	SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(30, 30));
+	test.window->SetPosition(200, 210);
+	test.Pump();
+	SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(30, 30));
+	CHECK(GetMoves(test).size() == 1);
+}
+
 TEST(Win32Cursor, LockFollowsFocus)
 {
 	TestWindow test;

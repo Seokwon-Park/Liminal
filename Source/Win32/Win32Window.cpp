@@ -83,6 +83,10 @@ namespace Liminal::Win32
 
 			_impl->x = rect.left;
 			_impl->y = rect.top;
+
+			// 창이 커서를 따라 움직이면 창 안의 좌표는 그대로지만 커서는 실제로 움직인 것
+			// 같은 자리라고 이동 이벤트를 버리면 떼어 낸 패널을 끌 때 멈칫거림
+			Internal::ForgetCursor(_impl->owner);
 			Internal::PushMove(_impl->owner, _impl->x, _impl->y);
 		}
 
@@ -142,6 +146,12 @@ namespace Liminal::Win32
 
 		void OnMouseButton(Window::Impl* _impl, MouseButton _button, bool _down)
 		{
+			// 누른 곳으로 입력란이 바뀌기 전에 조합하던 글자가 원래 입력란에 들어가야 함
+			if (_down)
+			{
+				_impl->owner->CommitComposition();
+			}
+
 			// 첫 버튼을 누를 때 마우스를 잡아 둠. 창 밖으로 끌어도 이벤트가 계속 옴
 			if (_down && !Internal::AnyMouseButtonDown(_impl->owner))
 			{
@@ -196,15 +206,29 @@ namespace Liminal::Win32
 		}
 	}
 
-	// 클라이언트 영역이 _logicalSize가 되는 바깥 크기(픽셀)
-	SIZE GetOuterSize(HWND _hwnd, Extent _logicalSize, UINT _dpi)
+	Extent ToPixels(Extent _logical, UINT _dpi)
 	{
-		RECT rect{};
-		rect.right  = MulDiv(_logicalSize.width, static_cast<int>(_dpi), USER_DEFAULT_SCREEN_DPI);
-		rect.bottom = MulDiv(_logicalSize.height, static_cast<int>(_dpi), USER_DEFAULT_SCREEN_DPI);
+		return
+		{
+			MulDiv(_logical.width, static_cast<int>(_dpi), USER_DEFAULT_SCREEN_DPI),
+			MulDiv(_logical.height, static_cast<int>(_dpi), USER_DEFAULT_SCREEN_DPI),
+		};
+	}
+
+	RECT GetOuterRect(HWND _hwnd, const RECT& _client, UINT _dpi)
+	{
+		RECT rect = _client;
 		AdjustWindowRectExForDpi(&rect,
 			static_cast<DWORD>(GetWindowLongW(_hwnd, GWL_STYLE)), FALSE,
 			static_cast<DWORD>(GetWindowLongW(_hwnd, GWL_EXSTYLE)), _dpi);
+		return rect;
+	}
+
+	// 클라이언트 영역이 _logicalSize가 되는 바깥 크기(픽셀)
+	SIZE GetOuterSize(HWND _hwnd, Extent _logicalSize, UINT _dpi)
+	{
+		const Extent pixels = ToPixels(_logicalSize, _dpi);
+		const RECT   rect   = GetOuterRect(_hwnd, { 0, 0, pixels.width, pixels.height }, _dpi);
 		return { rect.right - rect.left, rect.bottom - rect.top };
 	}
 
@@ -287,6 +311,8 @@ namespace Liminal::Win32
 			return 0;
 
 		case WM_KILLFOCUS:
+			impl->owner->CommitComposition();
+
 			// 누른 채로 포커스를 잃으면 Up이 오지 않으므로 직접 모두 뗌 (Alt+Tab 등)
 			Internal::ReleaseAllKeys(impl->owner);
 			Internal::ReleaseAllMouseButtons(impl->owner);
@@ -529,8 +555,14 @@ namespace Liminal::Platform
 
 	void SetWindowSize(Window::Impl* _impl, Extent _size)
 	{
-		const SIZE outer = Win32::GetOuterSize(_impl->hwnd, _size, _impl->dpi);
-		SetWindowPos(_impl->hwnd, nullptr, 0, 0, outer.cx, outer.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+		SetFramebufferSize(_impl, Win32::ToPixels(_size, _impl->dpi));
+	}
+
+	void SetFramebufferSize(Window::Impl* _impl, Extent _size)
+	{
+		const RECT outer = Win32::GetOuterRect(_impl->hwnd, { 0, 0, _size.width, _size.height }, _impl->dpi);
+		SetWindowPos(_impl->hwnd, nullptr, 0, 0, outer.right - outer.left, outer.bottom - outer.top,
+			SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 	}
 
 	void GetWindowPosition(const Window::Impl* _impl, int32_t& _outX, int32_t& _outY)
@@ -542,6 +574,25 @@ namespace Liminal::Platform
 	void SetWindowPosition(Window::Impl* _impl, int32_t _x, int32_t _y)
 	{
 		SetWindowPos(_impl->hwnd, nullptr, _x, _y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+	}
+
+	void GetContentPosition(const Window::Impl* _impl, int32_t& _outX, int32_t& _outY)
+	{
+		POINT origin{};
+		ClientToScreen(_impl->hwnd, &origin);
+		_outX = origin.x;
+		_outY = origin.y;
+	}
+
+	void SetContentPosition(Window::Impl* _impl, int32_t _x, int32_t _y)
+	{
+		const RECT outer = Win32::GetOuterRect(_impl->hwnd, { _x, _y, _x, _y }, _impl->dpi);
+		SetWindowPosition(_impl, outer.left, outer.top);
+	}
+
+	bool DesktopUsesPixels()
+	{
+		return true;
 	}
 
 	WindowState GetWindowState(const Window::Impl* _impl)
@@ -587,6 +638,11 @@ namespace Liminal::Platform
 	void SetTextInputActive(Window::Impl* _impl, bool _active)
 	{
 		Win32::SetImeEnabled(_impl, _active);
+	}
+
+	void CommitComposition(Window::Impl* _impl)
+	{
+		Win32::FinishComposition(_impl, CPS_COMPLETE);
 	}
 
 	void SetTextInputRect(Window::Impl* _impl, int32_t _x, int32_t _y, int32_t _width, int32_t _height)

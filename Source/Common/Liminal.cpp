@@ -87,6 +87,11 @@ namespace Liminal
 		Platform::GetGlobalCursorPosition(_outX, _outY);
 	}
 
+	bool DesktopUsesPixels()
+	{
+		return Platform::DesktopUsesPixels();
+	}
+
 	double GetTime()
 	{
 		if (!initialized)

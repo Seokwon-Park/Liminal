@@ -72,8 +72,10 @@ namespace Liminal::Win32
 				const std::u32string text = WideToUtf32(composition.data(), composition.size());
 
 				// 커서 위치는 UTF-16 단위로 오므로 글자 단위로 바꿈
+				// 한글은 커서가 늘 조합 중인 글자 뒤에 있으므로 IME가 알려 주는 값을 쓰지 않음
+				const bool korean = PRIMARYLANGID(LOWORD(GetKeyboardLayout(0))) == LANG_KOREAN;
 				size_t cursor = composition.size();
-				if (_flags & GCS_CURSORPOS)
+				if (!korean && (_flags & GCS_CURSORPOS))
 				{
 					const LONG position = ImmGetCompositionStringW(context, GCS_CURSORPOS, nullptr, 0);
 					if (position >= 0 && static_cast<size_t>(position) < cursor)
@@ -110,16 +112,22 @@ namespace Liminal::Win32
 		Internal::PushText(_impl->owner, codepoint);
 	}
 
+	void FinishComposition(const Window::Impl* _impl, DWORD _action)
+	{
+		// 확정된 글자는 이 함수가 돌아오기 전에 WM_IME_COMPOSITION으로 옴
+		if (const HIMC context = ImmGetContext(_impl->hwnd))
+		{
+			ImmNotifyIME(context, NI_COMPOSITIONSTR, _action, 0);
+			ImmReleaseContext(_impl->hwnd, context);
+		}
+	}
+
 	void SetImeEnabled(Window::Impl* _impl, bool _enabled)
 	{
 		if (!_enabled)
 		{
 			// 조합 중이면 먼저 취소. 그대로 떼면 만들다 만 글자가 남음
-			if (const HIMC context = ImmGetContext(_impl->hwnd))
-			{
-				ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
-				ImmReleaseContext(_impl->hwnd, context);
-			}
+			FinishComposition(_impl, CPS_CANCEL);
 			Internal::PushComposition(_impl->owner, nullptr, 0, 0);
 		}
 
