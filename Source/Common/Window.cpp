@@ -49,4 +49,22 @@ namespace Liminal
 	{
 		Platform::SetWindowTitle(impl, _title);
 	}
+
+	bool Window::IsKeyDown(Key _key) const
+	{
+		const size_t index = static_cast<size_t>(_key);
+		return index < keys.size() && keys[index];
+	}
+
+	bool Window::IsMouseButtonDown(MouseButton _button) const
+	{
+		const size_t index = static_cast<size_t>(_button);
+		return index < buttons.size() && buttons[index];
+	}
+
+	void Window::GetCursorPosition(float& _outX, float& _outY) const
+	{
+		_outX = cursorX;
+		_outY = cursorY;
+	}
 }

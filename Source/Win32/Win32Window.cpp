@@ -1,7 +1,92 @@
 #include "Win32/Win32Common.h"
 
+#include <windowsx.h>   // GET_X_LPARAM, GET_Y_LPARAM
+
 namespace Liminal::Win32
 {
+	namespace
+	{
+		Window::Impl* focusedImpl = nullptr;
+
+		void OnKey(Window::Impl* _impl, WPARAM _wParam, LPARAM _lParam)
+		{
+			const WORD flags  = HIWORD(_lParam);
+			const bool down   = (flags & KF_UP) == 0;
+			const bool repeat = down && (flags & KF_REPEAT) != 0;
+
+			// 가상 키 코드(wParam)는 키보드 배열을 따르므로 물리 위치인 스캔코드를 사용
+			uint32_t scancode = flags & (KF_EXTENDED | 0xFF);
+			if ((scancode & 0xFF) == 0)
+			{
+				// 매크로 프로그램 등이 스캔코드 없이 보낸 입력
+				scancode = VirtualKeyToScancode(static_cast<UINT>(_wParam)) | (flags & KF_EXTENDED);
+			}
+
+			const Key       key  = ScancodeToKey(scancode);
+			const Modifiers mods = GetModifiers();
+
+			// PrintScreen은 KeyUp만 오므로 KeyDown을 만들어 줌
+			if (_wParam == VK_SNAPSHOT && !down)
+			{
+				Internal::PushKey(_impl->owner, key, scancode, mods, true, false);
+			}
+
+			Internal::PushKey(_impl->owner, key, scancode, mods, down, repeat);
+		}
+
+		void OnMouseButton(Window::Impl* _impl, MouseButton _button, bool _down)
+		{
+			// 첫 버튼을 누를 때 마우스를 잡아 둠. 창 밖으로 끌어도 이벤트가 계속 옴
+			if (_down && !Internal::AnyMouseButtonDown(_impl->owner))
+			{
+				SetCapture(_impl->hwnd);
+			}
+
+			Internal::PushMouseButton(_impl->owner, _button, GetModifiers(), _down);
+
+			if (!_down && !Internal::AnyMouseButtonDown(_impl->owner) && GetCapture() == _impl->hwnd)
+			{
+				ReleaseCapture();
+			}
+		}
+
+		void OnMouseMove(Window::Impl* _impl, LPARAM _lParam)
+		{
+			if (!_impl->cursorTracked)
+			{
+				// 이 요청을 해 두어야 커서가 나갈 때 WM_MOUSELEAVE가 한 번 옴
+				TRACKMOUSEEVENT track{};
+				track.cbSize    = sizeof(track);
+				track.dwFlags   = TME_LEAVE;
+				track.hwndTrack = _impl->hwnd;
+				TrackMouseEvent(&track);
+
+				_impl->cursorTracked = true;
+				Internal::PushSimple(_impl->owner, EventType::MouseEnter);
+			}
+
+			// 창 밖으로 끄는 동안 좌표가 음수일 수 있으므로 LOWORD를 쓰면 안 됨
+			Internal::PushMouseMove(_impl->owner,
+				static_cast<float>(GET_X_LPARAM(_lParam)),
+				static_cast<float>(GET_Y_LPARAM(_lParam)));
+		}
+
+		float GetWheelSteps(WPARAM _wParam)
+		{
+			return static_cast<float>(GET_WHEEL_DELTA_WPARAM(_wParam)) / static_cast<float>(WHEEL_DELTA);
+		}
+
+		MouseButton GetXButton(WPARAM _wParam)
+		{
+			return GET_XBUTTON_WPARAM(_wParam) == XBUTTON1 ? MouseButton::X1 : MouseButton::X2;
+		}
+	}
+
+	Window::Impl* GetFocusedImpl()
+	{
+		return focusedImpl;
+	}
+
 	LRESULT CALLBACK WindowProc(HWND _hwnd, UINT _message, WPARAM _wParam, LPARAM _lParam)
 	{
 		// CreateWindowExW의 마지막 인자(impl)가 여기로 들어옴. 이후 메시지에서 꺼낼 수 있게 HWND에 저장
@@ -36,19 +121,103 @@ namespace Liminal::Win32
 			return 0;
 
 		case WM_SETFOCUS:
+			focusedImpl = impl;
 			Internal::PushSimple(impl->owner, EventType::WindowFocus);
 			return 0;
 
 		case WM_KILLFOCUS:
+			// 누른 채로 포커스를 잃으면 Up이 오지 않으므로 직접 모두 뗌 (Alt+Tab 등)
+			Internal::ReleaseAllKeys(impl->owner);
+			Internal::ReleaseAllMouseButtons(impl->owner);
+			if (GetCapture() == _hwnd)
+			{
+				ReleaseCapture();
+			}
+			if (focusedImpl == impl)
+			{
+				focusedImpl = nullptr;
+			}
 			Internal::PushSimple(impl->owner, EventType::WindowBlur);
 			return 0;
+
+		case WM_ENTERMENULOOP:
+			// 제목줄 메뉴가 열려 있는 동안에는 메뉴가 키를 모두 가져감
+			Internal::ReleaseAllKeys(impl->owner);
+			break;
 
 		case WM_ERASEBKGND:
 			// 배경은 렌더러가 그림. OS가 지우면 크기를 바꿀 때 깜빡임
 			return 1;
 
-		default:
-			return DefWindowProcW(_hwnd, _message, _wParam, _lParam);
+		// 키보드. SYS 계열은 Alt를 누른 상태이거나 F10
+		case WM_KEYDOWN:
+		case WM_SYSKEYDOWN:
+		case WM_KEYUP:
+		case WM_SYSKEYUP:
+			// TODO(M3): 한글 입력 상태에서는 IME가 키를 가져가 VK_PROCESSKEY로 옴
+			if (_wParam != VK_PROCESSKEY)
+			{
+				OnKey(impl, _wParam, _lParam);
+			}
+			break;      // DefWindowProc으로 넘겨야 Alt+F4가 동작
+
+		case WM_SYSCOMMAND:
+			// Alt나 F10만 눌렀다 떼면 메뉴 모드로 들어가 다음 키를 삼키므로 막음
+			// Alt+Space(창 메뉴)도 함께 막힘. 하위 4비트는 OS가 내부적으로 사용
+			if ((_wParam & 0xFFF0) == SC_KEYMENU)
+			{
+				return 0;
+			}
+			break;
+
+		// 마우스
+		case WM_LBUTTONDOWN: OnMouseButton(impl, MouseButton::Left, true);    return 0;
+		case WM_LBUTTONUP:   OnMouseButton(impl, MouseButton::Left, false);   return 0;
+		case WM_RBUTTONDOWN: OnMouseButton(impl, MouseButton::Right, true);   return 0;
+		case WM_RBUTTONUP:   OnMouseButton(impl, MouseButton::Right, false);  return 0;
+		case WM_MBUTTONDOWN: OnMouseButton(impl, MouseButton::Middle, true);  return 0;
+		case WM_MBUTTONUP:   OnMouseButton(impl, MouseButton::Middle, false); return 0;
+
+		// X 버튼은 처리했으면 TRUE를 반환하는 것이 규칙
+		case WM_XBUTTONDOWN: OnMouseButton(impl, GetXButton(_wParam), true);  return TRUE;
+		case WM_XBUTTONUP:   OnMouseButton(impl, GetXButton(_wParam), false); return TRUE;
+
+		case WM_CAPTURECHANGED:
+			// 다른 창이 마우스를 가져가면 Up이 오지 않으므로 직접 뗌
+			if (reinterpret_cast<HWND>(_lParam) != _hwnd)
+			{
+				Internal::ReleaseAllMouseButtons(impl->owner);
+			}
+			return 0;
+
+		case WM_MOUSEMOVE:
+			OnMouseMove(impl, _lParam);
+			return 0;
+
+		case WM_MOUSELEAVE:
+			impl->cursorTracked = false;
+			Internal::PushSimple(impl->owner, EventType::MouseLeave);
+			return 0;
+
+		case WM_MOUSEWHEEL:
+			Internal::PushWheel(impl->owner, 0.0f, GetWheelSteps(_wParam), false);
+			return 0;
+
+		case WM_MOUSEHWHEEL:
+			Internal::PushWheel(impl->owner, GetWheelSteps(_wParam), 0.0f, false);
+			return 0;
+		}
+
+		return DefWindowProcW(_hwnd, _message, _wParam, _lParam);
+	}
+
+	// 파괴 중에 오는 메시지와 보정 코드가 곧 지워질 impl을 건드리지 않도록 떼어 냄
+	void DetachImpl(Window::Impl* _impl)
+	{
+		SetWindowLongPtrW(_impl->hwnd, GWLP_USERDATA, 0);
+		if (focusedImpl == _impl)
+		{
+			focusedImpl = nullptr;
 		}
 	}
 }
@@ -111,8 +280,7 @@ namespace Liminal::Platform
 			return;
 		}
 
-		// 파괴 중에 오는 메시지가 곧 지워질 impl을 건드리지 않도록 먼저 떼어 냄
-		SetWindowLongPtrW(_impl->hwnd, GWLP_USERDATA, 0);
+		Win32::DetachImpl(_impl);
 		DestroyWindow(_impl->hwnd);
 		delete _impl;
 	}

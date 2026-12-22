@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Liminal/Keys.h"
+
 #include <cstdint>
 
 namespace Liminal
@@ -12,10 +14,20 @@ namespace Liminal
 	{
 		None,
 
-		WindowClose,    // 닫기 요청. 실제로 닫을지는 사용하는 쪽이 결정
-		WindowResize,   // size
+		WindowClose,        // 닫기 요청. 실제로 닫을지는 사용하는 쪽이 결정
+		WindowResize,       // size
 		WindowFocus,
-		WindowBlur,
+		WindowBlur,         // 이 이벤트 전에 눌려 있던 키와 버튼의 Up이 모두 들어옴
+
+		KeyDown,            // key
+		KeyUp,              // key
+
+		MouseMove,          // motion
+		MouseButtonDown,    // button
+		MouseButtonUp,      // button
+		MouseWheel,         // wheel
+		MouseEnter,
+		MouseLeave,
 	};
 
 	// 주의: 아래 union에 들어가는 구조체에는 멤버 기본값을 주지 말 것
@@ -24,6 +36,33 @@ namespace Liminal
 	{
 		int32_t width;
 		int32_t height;
+	};
+
+	struct KeyData
+	{
+		Key       key;          // 표에 없는 키는 Unknown. scancode로 구분
+		uint32_t  scancode;     // OS 고유 값. Liminal이 직접 만든 KeyUp이면 0
+		Modifiers mods;
+		bool      repeat;       // 누르고 있어서 반복된 KeyDown
+	};
+
+	struct MouseMoveData
+	{
+		float x;                // 클라이언트 영역 픽셀, 좌상단 원점
+		float y;                // 버튼을 누른 채 창 밖으로 나가면 음수나 창보다 큰 값도 가능
+	};
+
+	struct MouseButtonData
+	{
+		MouseButton button;
+		Modifiers   mods;
+	};
+
+	struct WheelData
+	{
+		float dx;               // 양수: 오른쪽
+		float dy;               // 양수: 위쪽 (휠을 앞으로 굴림)
+		bool  precise;          // 트랙패드처럼 픽셀 단위로 오는 입력
 	};
 
 	struct Event
@@ -35,7 +74,11 @@ namespace Liminal
 		// type에 해당하는 멤버만 유효
 		union
 		{
-			ResizeData size;        // WindowResize
+			ResizeData      size;
+			KeyData         key;
+			MouseMoveData   motion;
+			MouseButtonData button;
+			WheelData       wheel;
 		};
 	};
 }

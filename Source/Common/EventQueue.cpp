@@ -14,21 +14,49 @@ namespace Liminal::Internal
 		size_t head  = 0;   // 다음에 꺼낼 칸
 		size_t count = 0;   // 들어 있는 개수
 
-		void PushEvent(Event _event)
+		// _index번째로 오래된 이벤트
+		Event& At(size_t _index)
 		{
-			_event.time = GetTime();
+			return events[(head + _index) % Capacity];
+		}
 
-			if (count == Capacity)
+		// 가득 찼을 때 하나를 버림
+		// KeyUp이나 MouseButtonUp을 버리면 눌린 채로 남으므로 가장 오래된 MouseMove를 먼저 버림
+		void DropOne()
+		{
+			for (size_t i = 0; i < count; ++i)
 			{
-				// 가득 차면 가장 오래된 이벤트를 버림
-				// TODO(M2): KeyUp이 버려지면 키가 눌린 채로 남으므로 MouseMove부터 버리기
-				head = (head + 1) % Capacity;
+				if (At(i).type != EventType::MouseMove)
+				{
+					continue;
+				}
+
+				// 뒤의 이벤트를 한 칸씩 당김
+				for (size_t j = i; j + 1 < count; ++j)
+				{
+					At(j) = At(j + 1);
+				}
 				--count;
+				return;
 			}
 
-			events[(head + count) % Capacity] = _event;
-			++count;
+			// MouseMove가 없으면 가장 오래된 것을 버림
+			head = (head + 1) % Capacity;
+			--count;
 		}
+	}
+
+	void PushEvent(Event _event)
+	{
+		_event.time = GetTime();
+
+		if (count == Capacity)
+		{
+			DropOne();
+		}
+
+		At(count) = _event;
+		++count;
 	}
 
 	void PushSimple(const Window* _window, EventType _type)
@@ -55,7 +83,7 @@ namespace Liminal::Internal
 			return false;
 		}
 
-		_outEvent = events[head];
+		_outEvent = At(0);
 		head = (head + 1) % Capacity;
 		--count;
 		return true;

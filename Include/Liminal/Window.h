@@ -1,8 +1,11 @@
 #pragma once
 
 #include "Liminal/Event.h"
+#include "Liminal/Keys.h"
 #include "Liminal/NativeHandle.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace Liminal
@@ -41,15 +44,28 @@ namespace Liminal
 
 		void SetTitle(const char* _title);  // UTF-8
 
+		// 현재 입력 상태. OS를 부르지 않고 이벤트로 갱신해 둔 값을 읽음
+		// 주의: 큐에서 꺼낸 시점이 아니라 PollEvents/WaitEvents가 끝난 시점의 상태
+		bool IsKeyDown(Key _key) const;
+		bool IsMouseButtonDown(MouseButton _button) const;
+		void GetCursorPosition(float& _outX, float& _outY) const;
+
 		void  SetUserPointer(void* _pointer) { userPointer = _pointer; }
 		void* GetUserPointer() const { return userPointer; }
 
 	private:
+		friend struct WindowAccess;     // Source/Internal.h. 공통 계층만 입력 상태를 바꿈
+
 		Window() = default;
 		~Window() = default;
 
 		Impl*    impl = nullptr;
 		WindowID id = 0;
 		void*    userPointer = nullptr;
+
+		std::array<bool, static_cast<size_t>(Key::Count)>         keys{};
+		std::array<bool, static_cast<size_t>(MouseButton::Count)> buttons{};
+		float cursorX = 0.0f;
+		float cursorY = 0.0f;
 	};
 }

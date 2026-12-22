@@ -39,6 +39,41 @@ namespace Liminal::Platform
 	namespace
 	{
 		LARGE_INTEGER timerFrequency{};
+
+		// OS가 KeyUp을 보내지 않는 경우를 보정
+		//  - 양쪽 Shift를 함께 눌렀다 떼면 KeyUp이 하나만 옴
+		//  - Win+V 같은 시스템 단축키는 Win 키의 KeyUp을 가로챔
+		void ReleaseMissedKeys()
+		{
+			const Window::Impl* impl = Win32::GetFocusedImpl();
+			if (impl == nullptr)
+			{
+				return;
+			}
+
+			struct KeyPair
+			{
+				int virtualKey;
+				Key key;
+			};
+			constexpr KeyPair pairs[] =
+			{
+				{ VK_LSHIFT, Key::LeftShift },
+				{ VK_RSHIFT, Key::RightShift },
+				{ VK_LWIN,   Key::LeftSuper },
+				{ VK_RWIN,   Key::RightSuper },
+			};
+
+			for (const KeyPair& pair : pairs)
+			{
+				const bool isDown = (GetKeyState(pair.virtualKey) & 0x8000) != 0;
+				if (!isDown)
+				{
+					// 눌려 있지 않던 키는 PushKey가 걸러 냄
+					Internal::PushKey(impl->owner, pair.key, 0, Win32::GetModifiers(), false, false);
+				}
+			}
+		}
 	}
 
 	bool Init()
@@ -83,6 +118,8 @@ namespace Liminal::Platform
 			TranslateMessage(&message);     // 키 메시지에서 WM_CHAR 생성 (M3에서 사용)
 			DispatchMessageW(&message);     // 해당 창의 WindowProc 호출
 		}
+
+		ReleaseMissedKeys();
 	}
 
 	uint64_t GetTimerValue()
