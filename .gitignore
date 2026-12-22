@@ -433,3 +433,6 @@ Build/
 *.slnx
 *.vcxproj
 *.vcxproj.filters
+
+# Visual Studio 기본 규칙이 Win32/ 폴더를 무시하므로 소스 폴더는 예외로 둠
+!Source/Win32/
