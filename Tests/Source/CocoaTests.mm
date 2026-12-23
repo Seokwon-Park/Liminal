@@ -2,6 +2,8 @@
 #include "TestWindow.h"
 #include "Cocoa/CocoaCommon.h"
 
+#include <algorithm>
+#include <initializer_list>
 #include <string>
 
 using namespace Liminal;
@@ -13,14 +15,22 @@ namespace
 		return (__bridge LiminalView*)_test.window->GetNativeHandle().cocoa.nsView;
 	}
 
-	std::vector<EventType> GetTypes(const std::vector<Event>& _events)
+	// 다르면 실제로 온 이벤트의 번호를 출력
+	bool HasTypes(const std::vector<Event>& _events, std::initializer_list<EventType> _expected)
 	{
-		std::vector<EventType> types;
+		if (std::equal(_events.begin(), _events.end(), _expected.begin(), _expected.end(),
+			[](const Event& _event, EventType _type) { return _event.type == _type; }))
+		{
+			return true;
+		}
+
+		std::printf("    FAILED: received events:");
 		for (const Event& event : _events)
 		{
-			types.push_back(event.type);
+			std::printf(" %d", static_cast<int>(event.type));
 		}
-		return types;
+		std::printf("\n");
+		return false;
 	}
 
 	NSEvent* MakeKeyEvent(const TestWindow& _test, NSEventType _type, uint16_t _keycode, NSString* _characters, NSEventModifierFlags _flags = 0)
@@ -71,7 +81,7 @@ TEST(CocoaWindow, SizeAndPosition)
 	test.window->GetPosition(x, y);
 	CHECK(x == 150 && y == 160);
 	CHECK(test.window->GetSize() == Extent(401, 303));
-	CHECK((GetTypes(test.Pump()) == std::vector{ EventType::WindowMove, EventType::WindowResize, EventType::FramebufferResize }));
+	CHECK((HasTypes(test.Pump(), { EventType::WindowMove, EventType::WindowResize, EventType::FramebufferResize })));
 
 	test.window->SetContentPosition(200, 220);
 	test.window->GetContentPosition(x, y);
@@ -94,11 +104,11 @@ TEST(CocoaWindow, CloseIsOnlyRequested)
 {
 	TestWindow test;
 	[GetView(test).window performClose:nil];
-	CHECK(GetTypes(test.Pump()) == std::vector{ EventType::WindowClose });
+	CHECK((HasTypes(test.Pump(), { EventType::WindowClose })));
 
 	// Command+Q도 닫기 요청으로 바뀜
 	CHECK([NSApp.delegate applicationShouldTerminate:NSApp] == NSTerminateCancel);
-	CHECK(GetTypes(test.Pump()) == std::vector{ EventType::WindowClose });
+	CHECK((HasTypes(test.Pump(), { EventType::WindowClose })));
 }
 
 TEST(CocoaWindow, Fullscreen)
@@ -149,7 +159,7 @@ TEST(CocoaKey, ModifiersAndCapsLock)
 	CHECK(!test.window->IsKeyDown(Key::LeftShift));
 	change(0x39, NSEventModifierFlagCapsLock);
 
-	CHECK((GetTypes(test.Pump()) == std::vector{ EventType::KeyDown, EventType::KeyUp, EventType::KeyDown, EventType::KeyUp }));
+	CHECK((HasTypes(test.Pump(), { EventType::KeyDown, EventType::KeyUp, EventType::KeyDown, EventType::KeyUp })));
 }
 
 TEST(CocoaMouse, ButtonMoveAndLeave)
@@ -172,8 +182,8 @@ TEST(CocoaMouse, ButtonMoveAndLeave)
 	Cocoa::UpdateHover(view->impl);
 	[view mouseUp:MakeMouseEvent(test, NSEventTypeLeftMouseUp, -5.0f, 40.0f, 3.0)];
 
-	CHECK((GetTypes(test.Pump()) == std::vector{ EventType::MouseEnter, EventType::MouseMove,
-		EventType::MouseButtonDown, EventType::MouseButtonUp, EventType::MouseLeave }));
+	CHECK((HasTypes(test.Pump(), { EventType::MouseEnter, EventType::MouseMove,
+		EventType::MouseButtonDown, EventType::MouseButtonUp, EventType::MouseLeave })));
 }
 
 // 입력기가 부르는 순서 그대로. "한"을 조합하다가 확정하고 다음 글자를 시작
@@ -204,13 +214,13 @@ TEST(CocoaText, CommitAndStop)
 	[view setMarkedText:@"가" selectedRange:NSMakeRange(1, 0) replacementRange:none];
 	test.window->CommitComposition();
 	std::vector<Event> events = test.Pump();
-	CHECK((GetTypes(events) == std::vector{ EventType::TextComposition, EventType::TextInput, EventType::TextComposition }));
+	CHECK((HasTypes(events, { EventType::TextComposition, EventType::TextInput, EventType::TextComposition })));
 	CHECK(!view.hasMarkedText);
 
 	[view setMarkedText:@"나" selectedRange:NSMakeRange(1, 0) replacementRange:none];
 	test.window->StopTextInput();       // 취소되므로 TextInput은 오지 않음
 	events = test.Pump();
-	CHECK((GetTypes(events) == std::vector{ EventType::TextComposition, EventType::TextComposition }));
+	CHECK((HasTypes(events, { EventType::TextComposition, EventType::TextComposition })));
 }
 
 TEST(CocoaText, SurrogatePairAndFunctionKey)

@@ -59,17 +59,20 @@ jobs:
           ./GenProjects.sh 2>&1 | tee output.txt
           config=$(echo "${{ matrix.config }}" | tr '[:upper:]' '[:lower:]')
           make -k -j4 config="$config" 2>&1 | tee -a output.txt
+          grep 'warning:' output.txt | sort -u >> "$GITHUB_STEP_SUMMARY" || true
 
+      # 창 테스트는 OS의 타이밍에 따라 가끔만 실패할 수 있어 여러 번 실행
       - name: Test
-        timeout-minutes: 3
+        timeout-minutes: 5
         run: |
-          tests=Build/Bin/${{ matrix.config }}/Liminal.Tests/Liminal.Tests
+          tests="for i in 1 2 3 4 5 6 7 8 9 10; do Build/Bin/${{ matrix.config }}/Liminal.Tests/Liminal.Tests || exit 1; done"
           if [ "${{ matrix.system }}" = Linux ]; then
             # 창 관리자가 있어야 최소화, 최대화, 포커스를 검사할 수 있음
             xvfb-run -a sh -c "openbox & sleep 2; $tests" 2>&1 | tee output.txt
           else
-            $tests 2>&1 | tee output.txt
+            sh -c "$tests" 2>&1 | tee output.txt
           fi
+          echo "${{ matrix.system }} ${{ matrix.config }}: $(grep -c ' passed, 0 failed' output.txt) x $(tail -n 1 output.txt)" >> "$GITHUB_STEP_SUMMARY"
 
       # 로그를 열지 않아도 실행 결과 화면에서 오류를 볼 수 있게 함
       - name: Report errors
