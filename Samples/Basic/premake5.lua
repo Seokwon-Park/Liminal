@@ -17,6 +17,9 @@ project "LiminalSample"
     filter "system:windows"
         systemversion "latest"
 
+    filter "system:linux"
+        links { "X11", "Xrandr", "Xi", "Xcursor" }     -- gmake는 정적 라이브러리의 links를 넘겨주지 않음
+
     filter "configurations:Debug"
         runtime "Debug"
         symbols "On"

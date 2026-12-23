@@ -6,10 +6,11 @@
 namespace Liminal
 {
 	// 좌표는 모두 화면 픽셀. 모든 모니터를 이어 붙인 하나의 좌표계를 사용
-	// 주 모니터의 왼쪽 위가 (0, 0)이고, 그 왼쪽이나 위에 놓인 모니터는 음수 좌표를 가짐
+	// Windows는 주 모니터의 왼쪽 위가 (0, 0)이고, 그 왼쪽이나 위에 놓인 모니터는 음수 좌표를 가짐
+	// X11은 전체 영역의 왼쪽 위가 (0, 0)이라 음수가 없고, 주 모니터가 다른 곳에서 시작할 수 있음
 	struct MonitorInfo
 	{
-		char    name[64];       // UTF-8. Windows에서는 "\\.\DISPLAY1" 형식
+		char    name[64];       // UTF-8. Windows에서는 "\\.\DISPLAY1", X11에서는 "HDMI-1" 형식
 
 		int32_t x;
 		int32_t y;

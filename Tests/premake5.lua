@@ -30,7 +30,13 @@ project "Liminal.Tests"
 		defines { "WIN32_LEAN_AND_MEAN", "NOMINMAX" }
 
 	filter "not system:windows"
-		removefiles { "Source/Win32*.cpp" }
+		removefiles { "Source/Win32*" }
+
+	filter "not system:linux"
+		removefiles { "Source/X11*" }
+
+	filter "system:linux"
+		links { "X11", "Xrandr", "Xi", "Xcursor", "pthread" }    -- gmake는 정적 라이브러리의 links를 넘겨주지 않음
 
 	filter "action:vs*"
 		conformancemode "On"

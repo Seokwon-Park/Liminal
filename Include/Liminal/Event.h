@@ -66,6 +66,7 @@ namespace Liminal
 		bool      repeat;       // 누르고 있어서 반복된 KeyDown
 		bool      usedByIme;    // IME가 글자 입력에 쓴 KeyDown. 게임 조작에는 그대로 써도 되지만
 		                        // 입력란의 Backspace나 Enter 처리는 건너뛰어야 두 번 처리되지 않음
+		                        // X11에서 systemImeUI가 true인 창은 IME가 쓴 키의 KeyDown이 오지 않음
 	};
 
 	struct MouseMoveData

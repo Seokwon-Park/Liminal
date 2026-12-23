@@ -1,0 +1,2 @@
+# Windows에서 받아도 셸 스크립트가 CRLF로 바뀌지 않게 함
+*.sh text eol=lf

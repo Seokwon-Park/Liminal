@@ -75,6 +75,10 @@ namespace Liminal
 		bool        taskbar     = true;     // false: 작업 표시줄과 Alt+Tab에 나타나지 않음
 		bool        focusOnShow = true;     // false: 창을 띄울 때 포커스를 가져가지 않음
 		bool        topmost     = false;    // 항상 다른 창 위에 표시
+
+		// X11 전용. 다른 OS에서는 무시됨
+		// OpenGL(GLX)은 창을 만들기 전에 고른 visual로 창을 만들어야 함. 0이면 기본값
+		uint32_t    x11VisualId = 0;
 	};
 
 	// 생성자가 private이므로 Create/Destroy로만 만들고 지움
@@ -110,6 +114,7 @@ namespace Liminal
 		void GetContentPosition(int32_t& _outX, int32_t& _outY) const;
 
 		// 최소화, 최대화, 전체 화면 상태에서는 무시됨. 먼저 Restore하거나 SetFullscreen(false)를 부를 것
+		// X11에서는 요청만 보내고 돌아옴. Get 함수의 값은 PollEvents에서 결과를 받은 뒤에 바뀜 (Minimize, Maximize, Restore, SetFullscreen도 같음)
 		void SetSize(Extent _size);             // 클라이언트 영역, 논리
 		void SetFramebufferSize(Extent _size);  // 클라이언트 영역, 픽셀. 논리 단위의 반올림 오차가 없음
 		void SetPosition(int32_t _x, int32_t _y);
