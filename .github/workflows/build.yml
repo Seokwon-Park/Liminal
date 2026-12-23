@@ -1,0 +1,83 @@
+# 푸시할 때마다 Linux와 macOS에서 빌드하고 테스트. Windows는 Visual Studio에서 직접 확인
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 같은 브랜치에 다시 푸시하면 이전 실행은 취소
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.system }} ${{ matrix.config }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [Linux, macOS]
+        config: [Debug, Release]
+        include:
+          - system: Linux
+            runner: ubuntu-24.04
+            premake: linux-glibc-2.39
+            sha256: 3fa5c70868783a3b7da03765102f42a13c6c50e900614754a6fc3f86aaa10922
+          - system: macOS
+            runner: macos-15
+            premake: macosx
+            sha256: 8952855a0d824f63ca22721f3f32ee947a4762c01008f9eddefeba133bafda0d
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install X11
+        if: matrix.system == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxrandr-dev libxi-dev libxcursor-dev xvfb openbox
+
+      - name: Install premake
+        run: |
+          mkdir "$RUNNER_TEMP/premake" && cd "$RUNNER_TEMP/premake"
+          curl -fsSL --retry 3 -o premake.tar.gz "https://github.com/premake/premake-core/releases/download/v5.0.0/premake-5.0.0-${{ matrix.premake }}.tar.gz"
+          echo "${{ matrix.sha256 }}  premake.tar.gz" | shasum -a 256 -c
+          tar -xzf premake.tar.gz
+          echo "$PWD" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          ./GenProjects.sh
+          config=$(echo "${{ matrix.config }}" | tr '[:upper:]' '[:lower:]')
+          make -k -j4 config="$config" 2>&1 | tee output.txt
+
+      - name: Test
+        timeout-minutes: 3
+        run: |
+          tests=Build/Bin/${{ matrix.config }}/Liminal.Tests/Liminal.Tests
+          if [ "${{ matrix.system }}" = Linux ]; then
+            # 창 관리자가 있어야 최소화, 최대화, 포커스를 검사할 수 있음
+            xvfb-run -a sh -c "openbox & sleep 2; $tests" 2>&1 | tee output.txt
+          else
+            $tests 2>&1 | tee output.txt
+          fi
+
+      # 로그를 열지 않아도 실행 결과 화면에서 오류를 볼 수 있게 함
+      - name: Report errors
+        if: failure()
+        run: |
+          touch output.txt
+          grep -E -A3 'error|warning:|FAILED|FAIL|undefined|Undefined|passed' output.txt | head -c 30000 > errors.txt || true
+          [ -s errors.txt ] || tail -n 60 output.txt > errors.txt
+          split -b 3500 errors.txt part.
+          for part in part.*; do
+            echo "::error title=${{ matrix.system }} ${{ matrix.config }}::$(sed -e 's/%/%25/g' "$part" | awk '{ printf "%s%%0A", $0 }')"
+          done
