@@ -1,6 +1,11 @@
 #include "TestFramework.h"
 #include "Win32TestWindow.h"
 
+#include <algorithm>
+#include <cstring>
+#include <shellapi.h>   // HDROP
+#include <shlobj_core.h>   // DROPFILES
+
 using namespace Liminal;
 
 namespace
@@ -203,4 +208,167 @@ TEST(Win32Window, WatcherRunsImmediatelyWithUpdatedState)
 
 	test.window->SetSize({ 320, 200 });
 	CHECK(watched.pixels == 1);             // 해제한 뒤에는 불리지 않음
+}
+
+TEST(Win32Window, SizeLimits)
+{
+	TestWindow test;
+	const HWND hwnd = GetHwnd(test);
+	test.window->SetSizeLimits({ 400, 0 }, { 0, 500 });
+	CHECK(test.window->GetSize() == Extent(400, 200));      // 벗어난 크기는 바로 맞춤
+
+	test.window->SetSize({ 100, 900 });
+	CHECK(test.window->GetSize() == Extent(400, 500));
+
+	// 사용자가 끌 때처럼 OS를 거쳐 크기를 바꿔도 제한이 적용됨
+	SetWindowPos(hwnd, nullptr, 0, 0, 200, 3000, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+	CHECK(test.window->GetSize() == Extent(400, 500));
+
+	test.window->SetSizeLimits({}, {});
+	test.window->SetSize({ 300, 600 });
+	CHECK(test.window->GetSize() == Extent(300, 600));
+}
+
+TEST(Win32Window, Fullscreen)
+{
+	TestWindow test;
+	const HWND hwnd = GetHwnd(test);
+	test.window->SetSizeLimits({}, { 640, 480 });
+	test.window->SetPosition(120, 130);
+	const Extent size  = test.window->GetSize();
+	const LONG   style = GetWindowLongW(hwnd, GWL_STYLE);
+	RECT before{};
+	GetWindowRect(hwnd, &before);
+
+	MONITORINFO monitor{};
+	monitor.cbSize = sizeof(monitor);
+	GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
+	const RECT& screen = monitor.rcMonitor;
+
+	// 크기 제한이 있어도 화면을 가득 채워야 함
+	test.window->SetFullscreen(true);
+	RECT client{};
+	GetClientRect(hwnd, &client);
+	POINT origin{};
+	ClientToScreen(hwnd, &origin);
+	CHECK(test.window->IsFullscreen());
+	CHECK(client.right == screen.right - screen.left && client.bottom == screen.bottom - screen.top);
+	CHECK(origin.x == screen.left && origin.y == screen.top);
+	CHECK(test.window->GetFramebufferSize() == GetClientSize(hwnd));
+
+	test.window->SetSize({ 200, 200 });     // 무시됨
+	test.window->Maximize();
+	CHECK(!test.window->IsMaximized());
+	CHECK(GetClientSize(hwnd) == Extent(client.right, client.bottom));
+
+	test.window->SetFullscreen(false);
+	RECT after{};
+	GetWindowRect(hwnd, &after);
+	CHECK(!test.window->IsFullscreen());
+	CHECK(EqualRect(&before, &after));
+	CHECK(GetWindowLongW(hwnd, GWL_STYLE) == style);
+	CHECK(test.window->GetSize() == size);
+}
+
+TEST(Win32Window, FullscreenReturnsToMaximized)
+{
+	TestWindow test;
+	const Extent normal = test.window->GetSize();
+	test.window->Show();
+	test.window->Maximize();
+	REQUIRE(test.window->IsMaximized());
+	const Extent maximized = test.window->GetSize();
+
+	test.window->SetFullscreen(true);
+	CHECK(test.window->IsFullscreen() && !test.window->IsMaximized());
+
+	// 전체 화면인 채로 최소화했다가 되살려도 유지됨
+	test.window->Minimize();
+	CHECK(test.window->IsMinimized());
+	test.window->SetFullscreen(false);      // 최소화 중에는 무시됨
+	CHECK(test.window->IsFullscreen());
+	test.window->Restore();
+	CHECK(test.window->IsFullscreen() && !test.window->IsMinimized());
+
+	test.window->SetFullscreen(false);
+	CHECK(test.window->IsMaximized() && test.window->GetSize() == maximized);
+	test.window->Restore();
+	CHECK(!test.window->IsMaximized() && test.window->GetSize() == normal);
+}
+
+TEST(Win32Window, Icon)
+{
+	TestWindow test;
+	const HWND hwnd = GetHwnd(test);
+	const auto getIcon = [hwnd](WPARAM _kind) { return reinterpret_cast<HICON>(SendMessageW(hwnd, WM_GETICON, _kind, 0)); };
+	const auto getWidth = [](HICON _icon)
+	{
+		ICONINFO info{};
+		GetIconInfo(_icon, &info);
+		BITMAP bitmap{};
+		GetObjectW(info.hbmColor, sizeof(bitmap), &bitmap);
+		DeleteObject(info.hbmColor);
+		DeleteObject(info.hbmMask);
+		return static_cast<int>(bitmap.bmWidth);
+	};
+
+	std::vector<uint8_t> smallPixels(16 * 16 * 4, 255);
+	std::vector<uint8_t> largePixels(256 * 256 * 4);
+	for (size_t i = 0; i < largePixels.size(); i += 4)
+	{
+		largePixels[i]     = 200;     // R
+		largePixels[i + 1] = 100;     // G
+		largePixels[i + 2] = 50;      // B
+		largePixels[i + 3] = 255;     // A
+	}
+	std::fill(largePixels.begin(), largePixels.begin() + 4, static_cast<uint8_t>(0));   // 왼쪽 위 한 픽셀은 투명
+
+	const IconImage images[] = { { 16, 16, smallPixels.data() }, { 256, 256, largePixels.data() } };
+	test.window->SetIcon(images, 2);
+	const HICON bigIcon = getIcon(ICON_BIG);
+	REQUIRE(bigIcon != nullptr && getIcon(ICON_SMALL) != nullptr);
+	CHECK(getWidth(bigIcon) == 256);
+
+	// 색 순서와 투명도는 실제로 그려서 확인
+	const HDC     screen = GetDC(nullptr);
+	const HDC     dc     = CreateCompatibleDC(screen);
+	const HBITMAP canvas = CreateCompatibleBitmap(screen, 256, 256);
+	const HGDIOBJ old    = SelectObject(dc, canvas);
+	DrawIconEx(dc, 0, 0, bigIcon, 256, 256, 0, nullptr, DI_NORMAL);
+	CHECK(GetPixel(dc, 0, 0) == RGB(0, 0, 0));
+	CHECK(GetPixel(dc, 128, 128) == RGB(200, 100, 50));
+	SelectObject(dc, old);
+	DeleteObject(canvas);
+	DeleteDC(dc);
+	ReleaseDC(nullptr, screen);
+
+	test.window->SetIcon(nullptr, 0);
+	CHECK(getIcon(ICON_BIG) == nullptr);
+}
+
+TEST(Win32Window, FileDrop)
+{
+	TestWindow test;
+	const HWND hwnd = GetHwnd(test);
+	CHECK((GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_ACCEPTFILES) != 0);
+
+	// 탐색기가 보내는 것과 같은 형식. 헤더 뒤에 경로를 L'\0'으로 구분해 적고 끝에 하나 더 붙임
+	const wchar_t paths[] = L"C:\\에셋\\나무 1.png\0D:\\model.fbx\0";
+	const HGLOBAL memory = GlobalAlloc(GHND, sizeof(DROPFILES) + sizeof(paths));
+	REQUIRE(memory != nullptr);
+	auto* header = static_cast<DROPFILES*>(GlobalLock(memory));
+	header->pFiles = sizeof(DROPFILES);
+	header->pt     = { 90, 60 };
+	header->fWide  = TRUE;
+	std::memcpy(header + 1, paths, sizeof(paths));
+	GlobalUnlock(memory);
+	SendMessageW(hwnd, WM_DROPFILES, reinterpret_cast<WPARAM>(memory), 0);     // memory는 창이 해제함
+
+	const std::vector<Event> events = test.Pump();
+	REQUIRE(events.size() == 1 && events[0].type == EventType::FileDrop);
+	const float contentScale = test.window->GetContentScale();
+	CHECK(events[0].drop.count == 2);
+	CHECK(events[0].drop.x == 90.0f / contentScale && events[0].drop.y == 60.0f / contentScale);
+	CHECK(std::strcmp(GetDroppedFile(0), "C:\\에셋\\나무 1.png") == 0);
+	CHECK(std::strcmp(GetDroppedFile(1), "D:\\model.fbx") == 0);
 }

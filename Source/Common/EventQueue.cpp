@@ -2,6 +2,8 @@
 
 #include <array>
 #include <cstddef>
+#include <deque>
+#include <utility>
 
 namespace Liminal::Internal
 {
@@ -13,6 +15,10 @@ namespace Liminal::Internal
 		std::array<Event, Capacity> events;
 		size_t head  = 0;   // 다음에 꺼낼 칸
 		size_t count = 0;   // 들어 있는 개수
+
+		// 경로는 길이가 정해져 있지 않아 이벤트 안에 넣을 수 없음. 큐에 있는 FileDrop과 같은 순서로 보관
+		std::deque<std::vector<std::string>> pendingDrops;
+		std::vector<std::string>             currentDrop;   // 마지막으로 꺼낸 FileDrop의 경로
 
 		EventWatcher watcher = nullptr;
 		void*        watcherUserData = nullptr;
@@ -72,6 +78,10 @@ namespace Liminal::Internal
 			}
 
 			// 버려도 되는 것이 없으면 가장 오래된 것을 버림
+			if (At(0).type == EventType::FileDrop)
+			{
+				pendingDrops.pop_front();
+			}
 			head = (head + 1) % Capacity;
 			--count;
 		}
@@ -146,6 +156,26 @@ namespace Liminal::Internal
 		PushEvent(event);
 	}
 
+	void PushFileDrop(const Window* _window, std::vector<std::string> _paths, float _x, float _y)
+	{
+		if (_paths.empty())
+		{
+			return;
+		}
+
+		Event event{};
+		event.type   = EventType::FileDrop;
+		event.window = _window->GetID();
+		event.drop   = { static_cast<uint32_t>(_paths.size()), _x, _y };
+		pendingDrops.push_back(std::move(_paths));
+		PushEvent(event);
+	}
+
+	const char* GetDroppedFile(size_t _index)
+	{
+		return _index < currentDrop.size() ? currentDrop[_index].c_str() : nullptr;
+	}
+
 	bool PopEvent(Event& _outEvent)
 	{
 		if (count == 0)
@@ -154,6 +184,11 @@ namespace Liminal::Internal
 		}
 
 		_outEvent = At(0);
+		if (_outEvent.type == EventType::FileDrop)
+		{
+			currentDrop = std::move(pendingDrops.front());
+			pendingDrops.pop_front();
+		}
 		head = (head + 1) % Capacity;
 		--count;
 		return true;
@@ -168,6 +203,8 @@ namespace Liminal::Internal
 	{
 		head  = 0;
 		count = 0;
+		pendingDrops.clear();
+		currentDrop.clear();
 	}
 
 	void SetWatcher(EventWatcher _watcher, void* _userData)

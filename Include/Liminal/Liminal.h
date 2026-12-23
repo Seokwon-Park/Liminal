@@ -26,6 +26,10 @@ namespace Liminal
 	using EventWatcher = void (*)(const Event& _event, void* _userData);
 	void SetEventWatcher(EventWatcher _watcher, void* _userData = nullptr);     // nullptr이면 해제
 
+	// NextEvent로 마지막에 꺼낸 FileDrop의 경로 (UTF-8). _index가 event.drop.count 이상이면 nullptr
+	// 다음 FileDrop을 꺼낼 때까지 유효. 이벤트 콜백 안에서는 아직 읽을 수 없음
+	const char* GetDroppedFile(size_t _index);
+
 	// UTF-8. 줄바꿈은 변환하지 않으므로 다른 프로그램에서 복사한 글에는 "\r\n"이 들어 있을 수 있음
 	bool        SetClipboardText(const char* _text);
 	const char* GetClipboardText();     // 다음 호출 전까지 유효. 글자가 없으면 ""

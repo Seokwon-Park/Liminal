@@ -3,6 +3,7 @@
 #include "Liminal/Liminal.h"
 
 #include <string>
+#include <vector>
 
 // OS 폴더가 구현하고 Common이 호출
 namespace Liminal::Platform
@@ -38,7 +39,7 @@ namespace Liminal::Platform
 	Extent        GetFramebufferSize(const Window::Impl* _impl);    // 픽셀
 	float         GetContentScale(const Window::Impl* _impl);
 	void          SetWindowSize(Window::Impl* _impl, Extent _size);         // 논리
-	void          SetFramebufferSize(Window::Impl* _impl, Extent _size);    // 픽셀
+	void          SetFramebufferSize(Window::Impl* _impl, Extent _size);    // 픽셀. 크기 제한에 맞춤
 	void          GetWindowPosition(const Window::Impl* _impl, int32_t& _outX, int32_t& _outY);
 	void          SetWindowPosition(Window::Impl* _impl, int32_t _x, int32_t _y);
 	void          GetContentPosition(const Window::Impl* _impl, int32_t& _outX, int32_t& _outY);
@@ -46,6 +47,10 @@ namespace Liminal::Platform
 	WindowState   GetWindowState(const Window::Impl* _impl);
 	bool          IsWindowFocused(const Window::Impl* _impl);
 	void          ApplyWindowCommand(Window::Impl* _impl, WindowCommand _command);
+	void          SetSizeLimits(Window::Impl* _impl, Extent _min, Extent _max);     // 논리. 저장만 하고 지금 크기는 그대로 둠
+	void          SetWindowFullscreen(Window::Impl* _impl, bool _fullscreen);
+	bool          IsWindowFullscreen(const Window::Impl* _impl);
+	void          SetWindowIcon(Window::Impl* _impl, const IconImage* _images, size_t _count);
 	void          SetWindowTitle(Window::Impl* _impl, const char* _title);
 	void          SetWindowOpacity(Window::Impl* _impl, float _opacity);
 	void          SetCursorShape(Window::Impl* _impl, CursorShape _shape);
@@ -105,6 +110,14 @@ namespace Liminal::Internal
 	void PushText(const Window* _window, char32_t _codepoint);
 	void PushComposition(Window* _window, const char32_t* _text, size_t _length, int32_t _cursor);
 
+	void PushFileDrop(const Window* _window, std::vector<std::string> _paths, float _x, float _y);
+
+	// 0인 값은 제한하지 않음
+	Extent ClampSize(Extent _size, Extent _min, Extent _max);
+
+	// 원하는 크기 이상인 것 중 가장 작은 그림. 없으면 가장 큰 그림
+	const IconImage& ChooseIcon(const IconImage* _images, size_t _count, int32_t _size);
+
 	// 반환값은 쓴 바이트 수. 글자가 될 수 없는 값이면 0
 	size_t EncodeUtf8(char32_t _codepoint, char (&_out)[4]);
 
@@ -115,6 +128,7 @@ namespace Liminal::Internal
 
 	void PushEvent(Event _event);
 	bool PopEvent(Event& _outEvent);
+	const char* GetDroppedFile(size_t _index);
 	bool HasEvents();
 	void ClearEvents();
 	void SetWatcher(EventWatcher _watcher, void* _userData);

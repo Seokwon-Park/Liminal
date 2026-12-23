@@ -64,6 +64,11 @@ namespace Liminal
 		Internal::SetWatcher(_watcher, _userData);
 	}
 
+	const char* GetDroppedFile(size_t _index)
+	{
+		return Internal::GetDroppedFile(_index);
+	}
+
 	bool SetClipboardText(const char* _text)
 	{
 		return Platform::SetClipboardText(_text);

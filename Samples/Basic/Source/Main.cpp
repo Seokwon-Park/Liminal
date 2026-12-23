@@ -2,10 +2,38 @@
 
 #include <cstdio>
 #include <iterator>
+#include <vector>
 
 #ifdef _WIN32
 #include <Windows.h>    // SetConsoleOutputCP
 #endif
+
+// 가운데가 비어 있는 고리 모양 아이콘
+static void SetRingIcon(Liminal::Window* _window)
+{
+	constexpr int32_t Size = 64;
+	std::vector<uint8_t> pixels(Size * Size * 4);
+	for (int32_t y = 0; y < Size; ++y)
+	{
+		for (int32_t x = 0; x < Size; ++x)
+		{
+			const int32_t dx = x - Size / 2;
+			const int32_t dy = y - Size / 2;
+			const int32_t distance = dx * dx + dy * dy;
+			if (distance < 30 * 30 && distance > 16 * 16)
+			{
+				uint8_t* pixel = &pixels[static_cast<size_t>(y * Size + x) * 4];
+				pixel[0] = 120;
+				pixel[1] = 100;
+				pixel[2] = 240;
+				pixel[3] = 255;
+			}
+		}
+	}
+
+	const Liminal::IconImage image = { Size, Size, pixels.data() };
+	_window->SetIcon(&image, 1);
+}
 
 // 큐를 거치지 않고 바로 불림. 창 테두리를 끄는 동안에도 계속 출력되는지 큐 이벤트와 비교
 static void OnEvent(const Liminal::Event& _event, void*)
@@ -40,6 +68,9 @@ int main()
 		Liminal::Shutdown();
 		return 1;
 	}
+
+	SetRingIcon(window);
+	window->SetSizeLimits({ 480, 320 }, {});
 
 	const Liminal::Extent size        = window->GetSize();
 	const Liminal::Extent framebuffer = window->GetFramebufferSize();
@@ -174,6 +205,11 @@ int main()
 					window->SetCursorShape(static_cast<Liminal::CursorShape>(cursorShape));
 					std::printf("            cursor shape: %d\n", cursorShape);
 				}
+				// F11: 전체 화면
+				if (event.key.key == Liminal::Key::F11 && !event.key.repeat)
+				{
+					window->SetFullscreen(!window->IsFullscreen());
+				}
 				if (event.key.key == Liminal::Key::Escape)
 				{
 					running = false;
@@ -192,6 +228,14 @@ int main()
 
 			case Liminal::EventType::TextComposition:
 				std::printf("[%8.3f] window %u  Compose   \"%s\" cursor=%d\n", event.time, event.window, event.text.utf8, event.text.cursor);
+				break;
+
+			case Liminal::EventType::FileDrop:
+				std::printf("[%8.3f] window %u  FileDrop at %.0f, %.0f\n", event.time, event.window, event.drop.x, event.drop.y);
+				for (uint32_t i = 0; i < event.drop.count; ++i)
+				{
+					std::printf("            %s\n", Liminal::GetDroppedFile(i));
+				}
 				break;
 
 			case Liminal::EventType::MouseButtonDown:

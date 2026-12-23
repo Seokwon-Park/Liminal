@@ -28,6 +28,19 @@ namespace Liminal
 		HCURSOR cursor = nullptr;       // 클라이언트 영역에서 보일 모양
 		bool    focusOnShow = true;     // WindowDesc::focusOnShow
 
+		Extent  minSize;                // 논리. 0이면 제한 없음
+		Extent  maxSize;
+
+		// 전체 화면에서 돌아갈 상태
+		bool            fullscreen = false;
+		DWORD           savedStyle = 0;
+		RECT            savedRect{};        // 보통 상태일 때의 바깥 테두리
+		WINDOWPLACEMENT savedPlacement{};   // 최대화 상태일 때 사용
+		Extent          savedSize;          // 논리
+
+		HICON   bigIcon   = nullptr;    // Alt+Tab과 작업 표시줄. SetIcon을 부르지 않았으면 nullptr
+		HICON   smallIcon = nullptr;    // 제목줄
+
 		bool    systemImeUI = true;     // WindowDesc::systemImeUI
 		RECT    textInputRect{};        // 조합 창과 후보 창을 둘 위치 (논리)
 		wchar_t highSurrogate = 0;      // WM_CHAR로 앞쪽 절반만 온 UTF-16 서로게이트
@@ -64,6 +77,9 @@ namespace Liminal::Win32
 	// 클립보드 (Win32Clipboard.cpp)
 	bool InitClipboard();
 	void ShutdownClipboard();
+
+	// 아이콘 (Win32Icon.cpp)
+	void DestroyIcons(Window::Impl* _impl);
 
 	// 모니터 (Win32Monitor.cpp)
 	// OS 메시지는 창마다 하나씩 오므로 표시만 해 두고 PumpEvents 끝에서 한 번만 알림

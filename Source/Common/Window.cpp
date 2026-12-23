@@ -7,6 +7,37 @@ namespace Liminal
 	namespace
 	{
 		WindowID nextWindowID = 1;  // 0은 "창 없음"
+
+		// 최소화, 최대화, 전체 화면에서는 OS가 크기와 위치를 정함
+		bool CanChangeGeometry(const Window::Impl* _impl)
+		{
+			return Platform::GetWindowState(_impl) == Platform::WindowState::Normal && !Platform::IsWindowFullscreen(_impl);
+		}
+	}
+
+	Extent Internal::ClampSize(Extent _size, Extent _min, Extent _max)
+	{
+		const auto clamp = [](int32_t _value, int32_t _low, int32_t _high)
+		{
+			return std::max(_high > 0 ? std::min(_value, _high) : _value, _low);
+		};
+		return { clamp(_size.width, _min.width, _max.width), clamp(_size.height, _min.height, _max.height) };
+	}
+
+	const IconImage& Internal::ChooseIcon(const IconImage* _images, size_t _count, int32_t _size)
+	{
+		const IconImage* best = _images;
+		for (size_t i = 1; i < _count; ++i)
+		{
+			const IconImage& image = _images[i];
+			const bool bestFits = best->width >= _size;
+			const bool better   = bestFits ? image.width >= _size && image.width < best->width : image.width > best->width;
+			if (better)
+			{
+				best = &image;
+			}
+		}
+		return *best;
 	}
 
 	Window* Window::Create(const WindowDesc& _desc)
@@ -64,7 +95,7 @@ namespace Liminal
 
 	void Window::SetSize(Extent _size)
 	{
-		if (Platform::GetWindowState(impl) == Platform::WindowState::Normal)
+		if (CanChangeGeometry(impl))
 		{
 			Platform::SetWindowSize(impl, _size);
 		}
@@ -72,7 +103,7 @@ namespace Liminal
 
 	void Window::SetPosition(int32_t _x, int32_t _y)
 	{
-		if (Platform::GetWindowState(impl) == Platform::WindowState::Normal)
+		if (CanChangeGeometry(impl))
 		{
 			Platform::SetWindowPosition(impl, _x, _y);
 		}
@@ -80,7 +111,7 @@ namespace Liminal
 
 	void Window::SetFramebufferSize(Extent _size)
 	{
-		if (Platform::GetWindowState(impl) == Platform::WindowState::Normal)
+		if (CanChangeGeometry(impl))
 		{
 			Platform::SetFramebufferSize(impl, _size);
 		}
@@ -93,10 +124,44 @@ namespace Liminal
 
 	void Window::SetContentPosition(int32_t _x, int32_t _y)
 	{
-		if (Platform::GetWindowState(impl) == Platform::WindowState::Normal)
+		if (CanChangeGeometry(impl))
 		{
 			Platform::SetContentPosition(impl, _x, _y);
 		}
+	}
+
+	void Window::SetSizeLimits(Extent _min, Extent _max)
+	{
+		Extent low  = { std::max(_min.width, 0), std::max(_min.height, 0) };
+		Extent high = { std::max(_max.width, 0), std::max(_max.height, 0) };
+
+		// 최대가 최소보다 작으면 최소를 따름
+		high.width  = high.width > 0 ? std::max(high.width, low.width) : 0;
+		high.height = high.height > 0 ? std::max(high.height, low.height) : 0;
+		Platform::SetSizeLimits(impl, low, high);
+
+		if (CanChangeGeometry(impl))
+		{
+			Platform::SetFramebufferSize(impl, Platform::GetFramebufferSize(impl));
+		}
+	}
+
+	void Window::SetFullscreen(bool _fullscreen)
+	{
+		if (!IsMinimized())
+		{
+			Platform::SetWindowFullscreen(impl, _fullscreen);
+		}
+	}
+
+	bool Window::IsFullscreen() const
+	{
+		return Platform::IsWindowFullscreen(impl);
+	}
+
+	void Window::SetIcon(const IconImage* _images, size_t _count)
+	{
+		Platform::SetWindowIcon(impl, _images, _images != nullptr ? _count : 0);
 	}
 
 	void Window::Show()
@@ -121,12 +186,19 @@ namespace Liminal
 
 	void Window::Maximize()
 	{
-		Platform::ApplyWindowCommand(impl, Platform::WindowCommand::Maximize);
+		if (!IsFullscreen())
+		{
+			Platform::ApplyWindowCommand(impl, Platform::WindowCommand::Maximize);
+		}
 	}
 
 	void Window::Restore()
 	{
-		Platform::ApplyWindowCommand(impl, Platform::WindowCommand::Restore);
+		// 전체 화면을 최소화했다가 되살리는 것은 허용
+		if (!IsFullscreen() || IsMinimized())
+		{
+			Platform::ApplyWindowCommand(impl, Platform::WindowCommand::Restore);
+		}
 	}
 
 	bool Window::IsMinimized() const

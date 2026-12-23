@@ -1,6 +1,9 @@
 #include "Win32/Win32Common.h"
 
 #include <windowsx.h>   // GET_X_LPARAM, GET_Y_LPARAM
+#include <shellapi.h>   // DragQueryFileW
+
+#include <utility>
 
 namespace Liminal::Win32
 {
@@ -64,6 +67,68 @@ namespace Liminal::Win32
 			}
 		}
 
+		// 전체 화면인 창을 지금 있는 모니터에 맞춤
+		void FitToMonitor(const Window::Impl* _impl)
+		{
+			MONITORINFO info{};
+			info.cbSize = sizeof(info);
+			GetMonitorInfoW(MonitorFromWindow(_impl->hwnd, MONITOR_DEFAULTTONEAREST), &info);
+
+			const RECT& rect = info.rcMonitor;
+			SetWindowPos(_impl->hwnd, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+				SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+		}
+
+		void OnGetMinMaxInfo(const Window::Impl* _impl, MINMAXINFO& _info)
+		{
+			if (_impl->fullscreen)
+			{
+				return;
+			}
+
+			const SIZE low  = GetOuterSize(_impl->hwnd, _impl->minSize, _impl->dpi);
+			const SIZE high = GetOuterSize(_impl->hwnd, _impl->maxSize, _impl->dpi);
+			if (_impl->minSize.width > 0)
+			{
+				_info.ptMinTrackSize.x = low.cx;
+			}
+			if (_impl->minSize.height > 0)
+			{
+				_info.ptMinTrackSize.y = low.cy;
+			}
+			if (_impl->maxSize.width > 0)
+			{
+				_info.ptMaxTrackSize.x = high.cx;
+			}
+			if (_impl->maxSize.height > 0)
+			{
+				_info.ptMaxTrackSize.y = high.cy;
+			}
+		}
+
+		void OnDropFiles(const Window::Impl* _impl, HDROP _drop)
+		{
+			const UINT count = DragQueryFileW(_drop, 0xFFFFFFFF, nullptr, 0);
+			std::vector<std::string> paths;
+			for (UINT i = 0; i < count; ++i)
+			{
+				// 길이에는 끝의 L'\0'이 빠져 있지만 버퍼에는 그 자리가 필요함
+				const UINT length = DragQueryFileW(_drop, i, nullptr, 0);
+				std::wstring path(static_cast<size_t>(length) + 1, L'\0');
+				DragQueryFileW(_drop, i, path.data(), length + 1);
+				path.resize(length);
+				paths.push_back(WideToUtf8(path));
+			}
+
+			POINT point{};
+			DragQueryPoint(_drop, &point);
+			DragFinish(_drop);
+
+			const float contentScale = Platform::GetContentScale(_impl);
+			Internal::PushFileDrop(_impl->owner, std::move(paths),
+				static_cast<float>(point.x) / contentScale, static_cast<float>(point.y) / contentScale);
+		}
+
 		void OnMove(Window::Impl* _impl)
 		{
 			// 최소화된 창은 (-32000, -32000)으로 옮겨짐
@@ -90,6 +155,20 @@ namespace Liminal::Win32
 			Internal::PushMove(_impl->owner, _impl->x, _impl->y);
 		}
 
+		void ApplySuggestedRect(const Window::Impl* _impl, Extent _logicalSize, const RECT& _suggested)
+		{
+			// 위치는 OS가 추천한 값을 따르고, 크기는 논리 크기가 그대로 유지되도록 직접 계산
+			// 마우스로 끌 때는 WM_GETDPISCALEDSIZE 덕분에 추천 크기도 같은 값이지만
+			// SetPosition으로 옮길 때는 그 메시지가 오지 않아 추천 크기가 몇 픽셀 어긋남
+			SIZE size = { _suggested.right - _suggested.left, _suggested.bottom - _suggested.top };
+			if (_impl->state == WindowState::Normal)
+			{
+				size = GetOuterSize(_impl->hwnd, _logicalSize, _impl->dpi);
+			}
+			SetWindowPos(_impl->hwnd, nullptr, _suggested.left, _suggested.top, size.cx, size.cy,
+				SWP_NOZORDER | SWP_NOACTIVATE);
+		}
+
 		void OnDpiChanged(Window::Impl* _impl, UINT _dpi, const RECT& _suggested)
 		{
 			const Extent logicalSize = _impl->logicalSize;
@@ -100,16 +179,22 @@ namespace Liminal::Win32
 			MarkMonitorsChanged();                  // 배율 설정만 바꿔도 이 메시지가 옴
 			Internal::PushContentScale(_impl->owner, Platform::GetContentScale(_impl));
 
-			// 위치는 OS가 추천한 값을 따르고, 크기는 논리 크기가 그대로 유지되도록 직접 계산
-			// 마우스로 끌 때는 WM_GETDPISCALEDSIZE 덕분에 추천 크기도 같은 값이지만
-			// SetPosition으로 옮길 때는 그 메시지가 오지 않아 추천 크기가 몇 픽셀 어긋남
-			SIZE size = { _suggested.right - _suggested.left, _suggested.bottom - _suggested.top };
-			if (_impl->state == WindowState::Normal)
+			if (_impl->fullscreen)
 			{
-				size = GetOuterSize(_impl->hwnd, logicalSize, _dpi);
+				FitToMonitor(_impl);
 			}
-			SetWindowPos(_impl->hwnd, nullptr, _suggested.left, _suggested.top, size.cx, size.cy,
-				SWP_NOZORDER | SWP_NOACTIVATE);
+			else
+			{
+				ApplySuggestedRect(_impl, logicalSize, _suggested);
+			}
+
+			// 최대화나 전체 화면에서 배율만 바뀌면 픽셀 크기가 그대로라 WM_SIZE가 오지 않음
+			const Extent logical = ToLogical(_impl->pixelSize, _dpi);
+			if (_impl->state != WindowState::Minimized && logical != _impl->logicalSize)
+			{
+				_impl->logicalSize = logical;
+				Internal::PushResize(_impl->owner, logical);
+			}
 
 			UpdateImePosition(_impl);
 		}
@@ -290,11 +375,19 @@ namespace Liminal::Win32
 			OnMove(impl);
 			return 0;
 
+		case WM_GETMINMAXINFO:
+			OnGetMinMaxInfo(impl, *reinterpret_cast<MINMAXINFO*>(_lParam));
+			return 0;
+
+		case WM_DROPFILES:
+			OnDropFiles(impl, reinterpret_cast<HDROP>(_wParam));
+			return 0;
+
 		case WM_GETDPISCALEDSIZE:
 			// 배율이 다른 모니터로 끌어 갈 때 새 바깥 크기를 물어봄
 			// 기본 동작은 바깥 크기를 배율대로 늘리는데, 테두리 두께는 배율에 정확히 비례하지 않아
 			// 모니터를 오갈 때마다 창 크기가 조금씩 어긋남
-			if (impl->state != WindowState::Normal)
+			if (impl->state != WindowState::Normal || impl->fullscreen)
 			{
 				break;
 			}
@@ -339,6 +432,10 @@ namespace Liminal::Win32
 
 		case WM_DISPLAYCHANGE:
 			MarkMonitorsChanged();
+			if (impl->fullscreen && impl->state != WindowState::Minimized)
+			{
+				FitToMonitor(impl);     // 해상도가 바뀌어도 화면을 채워야 함
+			}
 			break;
 
 		case WM_SETTINGCHANGE:
@@ -509,6 +606,7 @@ namespace Liminal::Platform
 		impl->dpi = GetDpiForWindow(hwnd);
 		SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(impl));
 		Win32::ReadGeometry(impl);
+		DragAcceptFiles(hwnd, TRUE);
 
 		if (_desc.visible)
 		{
@@ -527,6 +625,7 @@ namespace Liminal::Platform
 
 		Win32::DetachImpl(_impl);
 		DestroyWindow(_impl->hwnd);
+		Win32::DestroyIcons(_impl);
 		delete _impl;
 	}
 
@@ -560,7 +659,9 @@ namespace Liminal::Platform
 
 	void SetFramebufferSize(Window::Impl* _impl, Extent _size)
 	{
-		const RECT outer = Win32::GetOuterRect(_impl->hwnd, { 0, 0, _size.width, _size.height }, _impl->dpi);
+		const Extent size = Internal::ClampSize(_size,
+			Win32::ToPixels(_impl->minSize, _impl->dpi), Win32::ToPixels(_impl->maxSize, _impl->dpi));
+		const RECT outer = Win32::GetOuterRect(_impl->hwnd, { 0, 0, size.width, size.height }, _impl->dpi);
 		SetWindowPos(_impl->hwnd, nullptr, 0, 0, outer.right - outer.left, outer.bottom - outer.top,
 			SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 	}
@@ -616,6 +717,67 @@ namespace Liminal::Platform
 		case WindowCommand::Maximize: ShowWindow(_impl->hwnd, SW_MAXIMIZE); break;
 		case WindowCommand::Restore:  ShowWindow(_impl->hwnd, SW_RESTORE);  break;
 		}
+	}
+
+	void SetSizeLimits(Window::Impl* _impl, Extent _min, Extent _max)
+	{
+		_impl->minSize = _min;
+		_impl->maxSize = _max;
+	}
+
+	void SetWindowFullscreen(Window::Impl* _impl, bool _fullscreen)
+	{
+		if (_impl->fullscreen == _fullscreen)
+		{
+			return;
+		}
+
+		const HWND hwnd = _impl->hwnd;
+		if (_fullscreen)
+		{
+			_impl->savedStyle = static_cast<DWORD>(GetWindowLongW(hwnd, GWL_STYLE));
+			_impl->savedSize  = _impl->logicalSize;
+			_impl->savedPlacement.length = sizeof(WINDOWPLACEMENT);
+			GetWindowPlacement(hwnd, &_impl->savedPlacement);
+			GetWindowRect(hwnd, &_impl->savedRect);
+
+			// 최대화 표시도 함께 뗌. 남아 있으면 OS가 최대화된 창으로 다룸
+			const DWORD style = (_impl->savedStyle & ~static_cast<DWORD>(WS_OVERLAPPEDWINDOW | WS_MAXIMIZE)) | WS_POPUP;
+			_impl->fullscreen = true;
+			SetWindowLongW(hwnd, GWL_STYLE, static_cast<LONG>(style));
+			Win32::FitToMonitor(_impl);
+			return;
+		}
+
+		// 전체 화면인 동안 창을 숨기거나 띄웠을 수 있으므로 보이는지는 지금 상태를 따름
+		const DWORD visible = static_cast<DWORD>(GetWindowLongW(hwnd, GWL_STYLE)) & WS_VISIBLE;
+		const bool  wasMaximized = (_impl->savedStyle & WS_MAXIMIZE) != 0;
+		const DWORD style = (_impl->savedStyle & ~static_cast<DWORD>(WS_MAXIMIZE | WS_VISIBLE)) | visible;
+		const RECT& rect  = wasMaximized ? _impl->savedPlacement.rcNormalPosition : _impl->savedRect;
+
+		_impl->fullscreen = false;
+		SetWindowLongW(hwnd, GWL_STYLE, static_cast<LONG>(style));
+		if (wasMaximized && visible != 0)
+		{
+			SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+				SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+			SetWindowPlacement(hwnd, &_impl->savedPlacement);
+			return;
+		}
+
+		SetWindowPos(hwnd, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+			SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+
+		// 전체 화면인 동안 배율이 다른 모니터로 옮겨졌으면 저장한 픽셀 크기가 맞지 않음
+		if (!wasMaximized && _impl->logicalSize != _impl->savedSize)
+		{
+			SetWindowSize(_impl, _impl->savedSize);
+		}
+	}
+
+	bool IsWindowFullscreen(const Window::Impl* _impl)
+	{
+		return _impl->fullscreen;
 	}
 
 	void SetWindowTitle(Window::Impl* _impl, const char* _title)

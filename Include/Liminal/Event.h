@@ -40,6 +40,8 @@ namespace Liminal
 
 		TextInput,          // text. 확정된 글자 하나
 		TextComposition,    // text. IME가 조합 중인 문자열 전체. 빈 문자열이면 조합이 끝남
+
+		FileDrop,           // drop. 다른 프로그램에서 파일을 끌어다 놓음. 경로는 Liminal::GetDroppedFile로 읽음
 	};
 
 	// 주의: 아래 union에 들어가는 구조체에는 멤버 기본값을 주지 말 것
@@ -98,6 +100,13 @@ namespace Liminal
 		char     utf8[64];      // 둘 다: '\0'으로 끝나는 UTF-8. 조합 문자열이 길면 글자 경계에서 잘림
 	};
 
+	struct FileDropData
+	{
+		uint32_t count;         // 파일과 폴더의 수
+		float    x;             // 놓은 자리. 클라이언트 영역 논리 좌표
+		float    y;
+	};
+
 	struct Event
 	{
 		EventType type   = EventType::None;
@@ -115,6 +124,7 @@ namespace Liminal
 			MouseButtonData button;
 			WheelData       wheel;
 			TextData        text;
+			FileDropData    drop;
 		};
 	};
 }

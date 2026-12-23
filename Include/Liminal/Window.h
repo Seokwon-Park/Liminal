@@ -18,6 +18,14 @@ namespace Liminal
 		bool operator==(const Extent&) const = default;
 	};
 
+	// 위에서 아래로, 한 픽셀에 R, G, B, A 순서로 1바이트씩. 색에 알파를 미리 곱하지 않은 값
+	struct IconImage
+	{
+		int32_t        width;
+		int32_t        height;
+		const uint8_t* pixels;
+	};
+
 	enum class CursorShape : uint8_t
 	{
 		Arrow,
@@ -101,11 +109,15 @@ namespace Liminal
 		// 테두리를 뺀 클라이언트 영역의 왼쪽 위. 최소화 중에는 의미 없는 값
 		void GetContentPosition(int32_t& _outX, int32_t& _outY) const;
 
-		// 최소화나 최대화 상태에서는 무시됨. 먼저 Restore할 것
+		// 최소화, 최대화, 전체 화면 상태에서는 무시됨. 먼저 Restore하거나 SetFullscreen(false)를 부를 것
 		void SetSize(Extent _size);             // 클라이언트 영역, 논리
 		void SetFramebufferSize(Extent _size);  // 클라이언트 영역, 픽셀. 논리 단위의 반올림 오차가 없음
 		void SetPosition(int32_t _x, int32_t _y);
 		void SetContentPosition(int32_t _x, int32_t _y);
+
+		// 클라이언트 영역의 최소, 최대 크기 (논리). 0인 값은 제한하지 않음
+		// 사용자가 끌 때와 SetSize에 모두 적용되고, 지금 크기가 범위를 벗어나면 바로 맞춤
+		void SetSizeLimits(Extent _min, Extent _max);
 
 		void Show();
 		void Hide();
@@ -116,6 +128,15 @@ namespace Liminal
 		bool IsMinimized() const;   // 최소화 중에는 렌더링을 쉬는 것을 권장
 		bool IsMaximized() const;
 		bool IsFocused() const;
+
+		// 테두리를 떼고 지금 있는 모니터를 가득 채움. 풀면 원래 위치와 크기, 최대화 상태로 돌아감
+		// 전체 화면에서는 IsMaximized가 false이고 Maximize는 무시됨. 최소화 중에는 이 함수가 무시됨
+		void SetFullscreen(bool _fullscreen);
+		bool IsFullscreen() const;
+
+		// 제목줄과 작업 표시줄의 아이콘. 여러 크기를 주면 알맞은 것을 골라 씀 (16, 32, 48, 256을 권장)
+		// 그림은 복사해 두므로 부른 뒤에 지워도 됨. _count가 0이면 기본 아이콘으로 돌아감
+		void SetIcon(const IconImage* _images, size_t _count);
 
 		void SetOpacity(float _opacity);    // 0(투명) ~ 1(불투명)
 
