@@ -10,6 +10,7 @@
 #pragma comment(lib, "shcore.lib")   // 모니터별 DPI
 #pragma comment(lib, "dwmapi.lib")   // 다크 모드 타이틀바 등
 #pragma comment(lib, "imm32.lib")    // IME (한글 입력)
+#pragma comment(lib, "xinput.lib")   // 게임패드
 
 namespace Liminal::Win32
 {

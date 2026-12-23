@@ -356,4 +356,9 @@ namespace Liminal::Platform
 	{
 		return 1'000'000'000;   // 나노초
 	}
+
+	GamepadState ReadGamepad(uint32_t)
+	{
+		return {};      // 아직 구현하지 않음
+	}
 }

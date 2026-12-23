@@ -39,6 +39,7 @@ namespace Liminal
 
 		Internal::ClearEvents();
 		Internal::SetWatcher(nullptr, nullptr);
+		Internal::ResetGamepads();
 		Platform::Shutdown();
 		initialized = false;
 	}
@@ -46,12 +47,14 @@ namespace Liminal
 	void PollEvents()
 	{
 		Platform::PumpEvents(0.0);
+		Internal::UpdateGamepads();
 	}
 
 	void WaitEvents(double _timeoutSeconds)
 	{
 		// 아직 꺼내지 않은 이벤트가 있으면 잠들지 않고 바로 돌아와야 함
 		Platform::PumpEvents(Internal::HasEvents() ? 0.0 : _timeoutSeconds);
+		Internal::UpdateGamepads();
 	}
 
 	bool NextEvent(Event& _outEvent)

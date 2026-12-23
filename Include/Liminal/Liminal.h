@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Liminal/Event.h"
+#include "Liminal/Gamepad.h"
 #include "Liminal/Keys.h"
 #include "Liminal/Monitor.h"
 #include "Liminal/NativeHandle.h"

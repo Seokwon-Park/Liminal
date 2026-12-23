@@ -42,6 +42,9 @@ namespace Liminal
 		TextComposition,    // text. IME가 조합 중인 문자열 전체. 빈 문자열이면 조합이 끝남
 
 		FileDrop,           // drop. 다른 프로그램에서 파일을 끌어다 놓음. 경로는 Liminal::GetDroppedFile로 읽음
+
+		GamepadConnected,   // gamepad. window = 0. 이미 꽂혀 있던 패드도 처음 PollEvents에서 한 번 옴
+		GamepadDisconnected,// gamepad. window = 0. 버튼과 스틱은 모두 뗀 상태가 됨
 	};
 
 	// 주의: 아래 union에 들어가는 구조체에는 멤버 기본값을 주지 말 것
@@ -127,6 +130,7 @@ namespace Liminal
 			WheelData       wheel;
 			TextData        text;
 			FileDropData    drop;
+			uint32_t        gamepad;        // 패드 번호. GetGamepadState에 넘기는 값
 		};
 	};
 }

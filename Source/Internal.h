@@ -64,6 +64,8 @@ namespace Liminal::Platform
 	size_t      GetMonitors(MonitorInfo* _outMonitors, size_t _capacity);
 	void        GetGlobalCursorPosition(int32_t& _outX, int32_t& _outY);
 	bool        DesktopUsesPixels();
+
+	GamepadState ReadGamepad(uint32_t _index);      // 가운데 범위를 자르기 전의 값. 연결되지 않았으면 기본값
 }
 
 namespace Liminal
@@ -111,6 +113,10 @@ namespace Liminal::Internal
 	void PushComposition(Window* _window, const char32_t* _text, size_t _length, int32_t _cursor);
 
 	void PushFileDrop(const Window* _window, std::vector<std::string> _paths, float _x, float _y);
+
+	void SetGamepad(uint32_t _index, GamepadState _state);      // 바뀐 연결 상태를 이벤트로 알림
+	void UpdateGamepads();
+	void ResetGamepads();
 
 	// 0인 값은 제한하지 않음
 	Extent ClampSize(Extent _size, Extent _min, Extent _max);

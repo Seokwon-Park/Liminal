@@ -3,6 +3,7 @@
 // WIN32_LEAN_AND_MEAN, NOMINMAX, UNICODE는 premake5.lua에서 정의
 #include <Windows.h>
 #include <imm.h>
+#include <Xinput.h>
 
 #include <string>
 #include <string_view>
@@ -80,6 +81,9 @@ namespace Liminal::Win32
 
 	// 아이콘 (Win32Icon.cpp)
 	void DestroyIcons(Window::Impl* _impl);
+
+	// 게임패드 (Win32Gamepad.cpp)
+	GamepadState ToGamepadState(const XINPUT_GAMEPAD& _gamepad);
 
 	// 모니터 (Win32Monitor.cpp)
 	// OS 메시지는 창마다 하나씩 오므로 표시만 해 두고 PumpEvents 끝에서 한 번만 알림

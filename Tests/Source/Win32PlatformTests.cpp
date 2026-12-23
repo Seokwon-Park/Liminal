@@ -228,3 +228,19 @@ TEST(Win32Window, Opacity)
 	test.window->SetOpacity(1.0f);
 	CHECK(!isLayered());
 }
+
+TEST(Win32Gamepad, ConvertsXInput)
+{
+	XINPUT_GAMEPAD raw{};
+	raw.wButtons      = XINPUT_GAMEPAD_Y | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_RIGHT_THUMB;
+	raw.sThumbLX      = -32768;
+	raw.sThumbRY      = 32767;
+	raw.bRightTrigger = 255;
+
+	const GamepadState state = Win32::ToGamepadState(raw);
+	CHECK(state.connected);
+	CHECK(state.IsDown(GamepadButton::Y) && state.IsDown(GamepadButton::DPadLeft) && state.IsDown(GamepadButton::RightStick));
+	CHECK(!state.IsDown(GamepadButton::A) && !state.IsDown(GamepadButton::LeftStick) && !state.IsDown(GamepadButton::DPadRight));
+	CHECK(state.leftX == -1.0f && state.leftY == 0.0f && state.rightY == 1.0f);
+	CHECK(state.leftTrigger == 0.0f && state.rightTrigger == 1.0f);
+}

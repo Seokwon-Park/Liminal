@@ -1,6 +1,7 @@
 #include <Liminal/Liminal.h>
 
 #include <cstdio>
+#include <cstring>
 #include <iterator>
 #include <vector>
 
@@ -33,6 +34,40 @@ static void SetRingIcon(Liminal::Window* _window)
 
 	const Liminal::IconImage image = { Size, Size, pixels.data() };
 	_window->SetIcon(&image, 1);
+}
+
+// 버튼과 스틱이 바뀌었을 때만 출력
+static void PrintGamepad(uint32_t _index)
+{
+	constexpr const char* Names[] =
+	{
+		"A", "B", "X", "Y", "LB", "RB", "Back", "Start", "LS", "RS", "Up", "Down", "Left", "Right",
+	};
+	static_assert(std::size(Names) == static_cast<size_t>(Liminal::GamepadButton::Count));
+	static char previous[Liminal::MaxGamepads][256];
+
+	Liminal::GamepadState state;
+	if (!Liminal::GetGamepadState(_index, state))
+	{
+		return;
+	}
+
+	char text[256];
+	int length = std::snprintf(text, sizeof(text), "L(%+.1f, %+.1f) R(%+.1f, %+.1f) LT %.1f RT %.1f ",
+		state.leftX, state.leftY, state.rightX, state.rightY, state.leftTrigger, state.rightTrigger);
+	for (size_t i = 0; i < std::size(Names); ++i)
+	{
+		if (state.buttons[i])
+		{
+			length += std::snprintf(text + length, sizeof(text) - static_cast<size_t>(length), " %s", Names[i]);
+		}
+	}
+
+	if (std::strcmp(text, previous[_index]) != 0)
+	{
+		std::snprintf(previous[_index], sizeof(previous[_index]), "%s", text);
+		std::printf("[%8.3f] gamepad %u %s\n", Liminal::GetTime(), _index, text);
+	}
 }
 
 // 큐를 거치지 않고 바로 불림. 창 테두리를 끄는 동안에도 계속 출력되는지 큐 이벤트와 비교
@@ -96,7 +131,12 @@ int main()
 	bool running = true;
 	while (running)
 	{
-		Liminal::WaitEvents();  // 게임 루프라면 PollEvents()
+		// 게임 루프라면 PollEvents(). 패드를 조작해도 깨어나지 않으므로 0.01초까지만 기다림
+		Liminal::WaitEvents(0.01);
+		for (uint32_t i = 0; i < Liminal::MaxGamepads; ++i)
+		{
+			PrintGamepad(i);
+		}
 
 		Liminal::Event event;
 		while (Liminal::NextEvent(event))
@@ -126,6 +166,14 @@ int main()
 
 			case Liminal::EventType::MonitorsChanged:
 				std::printf("[%8.3f] MonitorsChanged\n", event.time);
+				break;
+
+			case Liminal::EventType::GamepadConnected:
+				std::printf("[%8.3f] gamepad %u connected\n", event.time, event.gamepad);
+				break;
+
+			case Liminal::EventType::GamepadDisconnected:
+				std::printf("[%8.3f] gamepad %u disconnected\n", event.time, event.gamepad);
 				break;
 
 			case Liminal::EventType::WindowMinimize:
