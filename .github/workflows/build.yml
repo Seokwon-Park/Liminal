@@ -37,7 +37,7 @@ jobs:
         shell: bash
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install X11
         if: matrix.system == 'Linux'
@@ -50,14 +50,16 @@ jobs:
           mkdir "$RUNNER_TEMP/premake" && cd "$RUNNER_TEMP/premake"
           curl -fsSL --retry 3 -o premake.tar.gz "https://github.com/premake/premake-core/releases/download/v5.0.0/premake-5.0.0-${{ matrix.premake }}.tar.gz"
           echo "${{ matrix.sha256 }}  premake.tar.gz" | shasum -a 256 -c
-          tar -xzf premake.tar.gz
-          echo "$PWD" >> "$GITHUB_PATH"
+          tar -xzvf premake.tar.gz 2>&1 | tee "$GITHUB_WORKSPACE/output.txt"
+          program=$(find "$PWD" -type f -name premake5 | head -n 1)
+          "$program" --version 2>&1 | tee -a "$GITHUB_WORKSPACE/output.txt"
+          dirname "$program" >> "$GITHUB_PATH"
 
       - name: Build
         run: |
-          ./GenProjects.sh
+          ./GenProjects.sh 2>&1 | tee output.txt
           config=$(echo "${{ matrix.config }}" | tr '[:upper:]' '[:lower:]')
-          make -k -j4 config="$config" 2>&1 | tee output.txt
+          make -k -j4 config="$config" 2>&1 | tee -a output.txt
 
       - name: Test
         timeout-minutes: 3
@@ -74,7 +76,6 @@ jobs:
       - name: Report errors
         if: failure()
         run: |
-          touch output.txt
           grep -E -A3 'error|warning:|FAILED|FAIL|undefined|Undefined|passed' output.txt | head -c 30000 > errors.txt || true
           [ -s errors.txt ] || tail -n 60 output.txt > errors.txt
           split -b 3500 errors.txt part.
