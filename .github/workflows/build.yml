@@ -29,7 +29,7 @@ jobs:
             premake: linux-glibc-2.39
             sha256: 3fa5c70868783a3b7da03765102f42a13c6c50e900614754a6fc3f86aaa10922
           - system: macOS
-            runner: macos-15
+            runner: macos-latest
             premake: macosx
             sha256: 8952855a0d824f63ca22721f3f32ee947a4762c01008f9eddefeba133bafda0d
     defaults:
@@ -50,10 +50,9 @@ jobs:
           mkdir "$RUNNER_TEMP/premake" && cd "$RUNNER_TEMP/premake"
           curl -fsSL --retry 3 -o premake.tar.gz "https://github.com/premake/premake-core/releases/download/v5.0.0/premake-5.0.0-${{ matrix.premake }}.tar.gz"
           echo "${{ matrix.sha256 }}  premake.tar.gz" | shasum -a 256 -c
-          tar -xzvf premake.tar.gz 2>&1 | tee "$GITHUB_WORKSPACE/output.txt"
-          program=$(find "$PWD" -type f -name premake5 | head -n 1)
-          "$program" --version 2>&1 | tee -a "$GITHUB_WORKSPACE/output.txt"
-          dirname "$program" >> "$GITHUB_PATH"
+          tar -xzf premake.tar.gz
+          chmod +x premake5    # 압축 파일에 실행 권한이 빠져 있음
+          echo "$PWD" >> "$GITHUB_PATH"
 
       - name: Build
         run: |
