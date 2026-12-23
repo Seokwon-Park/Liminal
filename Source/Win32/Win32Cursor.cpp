@@ -121,7 +121,7 @@ namespace Liminal::Platform
 		_impl->cursor = LoadCursorW(nullptr, names[static_cast<size_t>(_shape)]);
 
 		// WM_SETCURSOR는 마우스가 움직여야 오므로 창 위에 있으면 바로 바꿈
-		if (_impl->cursorTracked)
+		if (_impl->cursorTracking != 0)
 		{
 			Win32::ApplyCursor(_impl);
 		}
@@ -130,7 +130,7 @@ namespace Liminal::Platform
 	void UpdateCursorMode(Window::Impl* _impl)
 	{
 		Win32::UpdateCursorLock();
-		if (_impl->cursorTracked)
+		if (_impl->cursorTracking != 0)
 		{
 			Win32::ApplyCursor(_impl);
 		}

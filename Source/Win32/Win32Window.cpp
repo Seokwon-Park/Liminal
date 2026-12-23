@@ -79,6 +79,106 @@ namespace Liminal::Win32
 				SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 		}
 
+		// 최대화한 창이 화면을 빈틈없이 덮으면 자동으로 숨긴 작업 표시줄이 올라오지 못함
+		// 작업 표시줄이 숨어 있는 쪽을 조금 비워 둠
+		void LeaveRoomForHiddenTaskbar(const RECT& _outer, RECT& _client)
+		{
+			APPBARDATA data{};
+			data.cbSize = sizeof(data);
+			if ((SHAppBarMessage(ABM_GETSTATE, &data) & ABS_AUTOHIDE) == 0)
+			{
+				return;
+			}
+
+			MONITORINFO monitor{};
+			monitor.cbSize = sizeof(monitor);
+			GetMonitorInfoW(MonitorFromRect(&_outer, MONITOR_DEFAULTTONEAREST), &monitor);
+
+			const auto hasTaskbar = [&](UINT _edge)
+			{
+				data.uEdge = _edge;
+				data.rc    = monitor.rcMonitor;
+				return SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &data) != 0;
+			};
+
+			constexpr LONG Room = 2;    // 픽셀
+			if (hasTaskbar(ABE_LEFT))
+			{
+				_client.left += Room;
+			}
+			if (hasTaskbar(ABE_TOP))
+			{
+				_client.top += Room;
+			}
+			if (hasTaskbar(ABE_RIGHT))
+			{
+				_client.right -= Room;
+			}
+			if (hasTaskbar(ABE_BOTTOM))
+			{
+				_client.bottom -= Room;
+			}
+		}
+
+		// 제목줄을 직접 그리는 창의 클라이언트 영역을 정함
+		LRESULT OnNcCalcSize(const Window::Impl* _impl, WPARAM _wParam, LPARAM _lParam)
+		{
+			// 바깥 테두리가 들어오고, DefWindowProc이 같은 자리에 클라이언트 영역을 써 넣음
+			// _wParam이 TRUE이면 NCCALCSIZE_PARAMS지만 첫 멤버가 이 RECT임
+			RECT&         client = *reinterpret_cast<RECT*>(_lParam);
+			const RECT    outer  = client;
+			const LRESULT result = DefWindowProcW(_impl->hwnd, WM_NCCALCSIZE, _wParam, _lParam);
+			if (IsIconic(_impl->hwnd))
+			{
+				return result;
+			}
+
+			// 위쪽만 되돌림. 나머지 테두리까지 없애면 그림자와 크기 조절을 직접 만들어야 함
+			client.top = outer.top;
+			if (IsZoomed(_impl->hwnd))
+			{
+				// 최대화한 창은 테두리 두께만큼 화면 밖으로 나가 있음
+				client.top += client.left - outer.left;
+				LeaveRoomForHiddenTaskbar(outer, client);
+			}
+			return result;
+		}
+
+		LRESULT OnHitTest(const Window::Impl* _impl, WPARAM _wParam, LPARAM _lParam)
+		{
+			// 왼쪽, 오른쪽, 아래 테두리는 남아 있으므로 OS가 판단
+			const HWND    hwnd   = _impl->hwnd;
+			const LRESULT result = DefWindowProcW(hwnd, WM_NCHITTEST, _wParam, _lParam);
+			if (result != HTCLIENT)
+			{
+				return result;
+			}
+
+			RECT outer{};
+			GetWindowRect(hwnd, &outer);
+			POINT point = { GET_X_LPARAM(_lParam), GET_Y_LPARAM(_lParam) };
+			const LONG fromTop = point.y - outer.top;
+			ScreenToClient(hwnd, &point);
+
+			// 위쪽 테두리는 클라이언트 영역이 되었으므로 왼쪽 테두리와 같은 두께만큼 직접 처리
+			POINT origin{};
+			ClientToScreen(hwnd, &origin);
+			const bool resizable = (GetWindowLongW(hwnd, GWL_STYLE) & WS_THICKFRAME) != 0 && !IsZoomed(hwnd);
+			if (resizable && fromTop < origin.x - outer.left)
+			{
+				return HTTOP;
+			}
+
+			const float contentScale = Platform::GetContentScale(_impl);
+			switch (Internal::HitTest(*_impl->owner,
+				static_cast<float>(point.x) / contentScale, static_cast<float>(point.y) / contentScale))
+			{
+			case WindowArea::Caption:        return HTCAPTION;
+			case WindowArea::MaximizeButton: return HTMAXBUTTON;
+			default:                         return HTCLIENT;
+			}
+		}
+
 		void OnGetMinMaxInfo(const Window::Impl* _impl, MINMAXINFO& _info)
 		{
 			if (_impl->fullscreen)
@@ -86,8 +186,8 @@ namespace Liminal::Win32
 				return;
 			}
 
-			const SIZE low  = GetOuterSize(_impl->hwnd, _impl->minSize, _impl->dpi);
-			const SIZE high = GetOuterSize(_impl->hwnd, _impl->maxSize, _impl->dpi);
+			const SIZE low  = GetOuterSize(_impl, _impl->minSize, _impl->dpi);
+			const SIZE high = GetOuterSize(_impl, _impl->maxSize, _impl->dpi);
 			if (_impl->minSize.width > 0)
 			{
 				_info.ptMinTrackSize.x = low.cx;
@@ -163,7 +263,7 @@ namespace Liminal::Win32
 			SIZE size = { _suggested.right - _suggested.left, _suggested.bottom - _suggested.top };
 			if (_impl->state == WindowState::Normal)
 			{
-				size = GetOuterSize(_impl->hwnd, _logicalSize, _impl->dpi);
+				size = GetOuterSize(_impl, _logicalSize, _impl->dpi);
 			}
 			SetWindowPos(_impl->hwnd, nullptr, _suggested.left, _suggested.top, size.cx, size.cy,
 				SWP_NOZORDER | SWP_NOACTIVATE);
@@ -251,19 +351,24 @@ namespace Liminal::Win32
 			}
 		}
 
-		void OnMouseMove(Window::Impl* _impl, LPARAM _lParam)
+		// _tracking은 TME_LEAVE. 최대화 버튼처럼 클라이언트가 아닌 곳이면 TME_NONCLIENT도 더함
+		void OnMouseMove(Window::Impl* _impl, POINT _point, DWORD _tracking)
 		{
-			if (!_impl->cursorTracked)
+			if (_impl->cursorTracking != _tracking)
 			{
-				// 이 요청을 해 두어야 커서가 나갈 때 WM_MOUSELEAVE가 한 번 옴
+				// 이 요청을 해 두어야 커서가 나갈 때 WM_MOUSELEAVE나 WM_NCMOUSELEAVE가 한 번 옴
 				TRACKMOUSEEVENT track{};
 				track.cbSize    = sizeof(track);
-				track.dwFlags   = TME_LEAVE;
+				track.dwFlags   = _tracking;
 				track.hwndTrack = _impl->hwnd;
 				TrackMouseEvent(&track);
 
-				_impl->cursorTracked = true;
-				Internal::PushSimple(_impl->owner, EventType::MouseEnter);
+				const bool entered = _impl->cursorTracking == 0;
+				_impl->cursorTracking = _tracking;
+				if (entered)
+				{
+					Internal::PushSimple(_impl->owner, EventType::MouseEnter);
+				}
 			}
 
 			// Locked에서는 WM_INPUT으로 이동량만 받음
@@ -272,12 +377,97 @@ namespace Liminal::Win32
 				return;
 			}
 
-			// 창 밖으로 끄는 동안 좌표가 음수일 수 있으므로 LOWORD를 쓰면 안 됨
 			// 메시지의 좌표는 픽셀이므로 논리 좌표로 변환
 			const float contentScale = Platform::GetContentScale(_impl);
 			Internal::PushMouseMove(_impl->owner,
-				static_cast<float>(GET_X_LPARAM(_lParam)) / contentScale,
-				static_cast<float>(GET_Y_LPARAM(_lParam)) / contentScale);
+				static_cast<float>(_point.x) / contentScale,
+				static_cast<float>(_point.y) / contentScale);
+		}
+
+		void OnMouseLeave(Window::Impl* _impl, DWORD _tracking)
+		{
+			// 제목줄과 최대화 버튼을 오가면 떠난 쪽의 메시지가 늦게 올 수 있음
+			if (_impl->cursorTracking != _tracking)
+			{
+				return;
+			}
+
+			_impl->cursorTracking = 0;
+			Internal::ForgetCursor(_impl->owner);
+			Internal::PushSimple(_impl->owner, EventType::MouseLeave);
+		}
+
+		// 제목줄을 오른쪽 버튼으로 눌렀을 때 뜨는 창 메뉴 (이동, 크기 조정, 닫기)
+		void ShowWindowMenu(const Window::Impl* _impl, POINT _screen)
+		{
+			const HWND  hwnd  = _impl->hwnd;
+			const HMENU menu  = GetSystemMenu(hwnd, FALSE);
+			const LONG  style = GetWindowLongW(hwnd, GWL_STYLE);
+			const bool  zoomed = IsZoomed(hwnd) != FALSE;
+
+			// 지금 할 수 없는 항목은 흐리게 표시
+			const auto enable = [menu](UINT _command, bool _enabled)
+			{
+				EnableMenuItem(menu, _command, static_cast<UINT>(MF_BYCOMMAND | (_enabled ? MF_ENABLED : MF_GRAYED)));
+			};
+			enable(SC_RESTORE,  zoomed);
+			enable(SC_MOVE,     !zoomed);
+			enable(SC_SIZE,     !zoomed && (style & WS_THICKFRAME) != 0);
+			enable(SC_MINIMIZE, (style & WS_MINIMIZEBOX) != 0);
+			enable(SC_MAXIMIZE, !zoomed && (style & WS_MAXIMIZEBOX) != 0);
+
+			const BOOL command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, _screen.x, _screen.y, 0, hwnd, nullptr);
+			if (command != 0)
+			{
+				PostMessageW(hwnd, WM_SYSCOMMAND, static_cast<WPARAM>(command), 0);
+			}
+		}
+
+		// 직접 그린 최대화 버튼은 OS에게는 클라이언트 영역이 아님
+		// 사용하는 쪽에서 다른 버튼과 똑같이 다룰 수 있도록 보통 마우스 이벤트로 바꿈
+		bool HandleTitleBarMouse(Window::Impl* _impl, UINT _message, WPARAM _wParam, LPARAM _lParam)
+		{
+			constexpr DWORD Tracking = TME_LEAVE | TME_NONCLIENT;
+			if (_message == WM_NCMOUSELEAVE)
+			{
+				OnMouseLeave(_impl, Tracking);
+				return false;
+			}
+
+			// 제목줄을 직접 그리는 창에서는 DefWindowProc이 창 메뉴를 열어 주지 않음
+			// 누름을 넘기면 뗄 때까지 돌아오지 않고 WM_NCRBUTTONUP도 오지 않으므로 함께 막음
+			if (_wParam == HTCAPTION && (_message == WM_NCRBUTTONDOWN || _message == WM_NCRBUTTONDBLCLK))
+			{
+				return true;
+			}
+			if (_wParam == HTCAPTION && _message == WM_NCRBUTTONUP)
+			{
+				ShowWindowMenu(_impl, { GET_X_LPARAM(_lParam), GET_Y_LPARAM(_lParam) });
+				return true;
+			}
+
+			if (_message != WM_NCMOUSEMOVE && _message != WM_NCLBUTTONDOWN && _message != WM_NCLBUTTONDBLCLK)
+			{
+				return false;
+			}
+			if (_wParam != HTMAXBUTTON)
+			{
+				OnMouseLeave(_impl, Tracking);      // 버튼에서 제목줄로 옮겨 감
+				return false;
+			}
+
+			if (_message == WM_NCMOUSEMOVE)
+			{
+				POINT point = { GET_X_LPARAM(_lParam), GET_Y_LPARAM(_lParam) };
+				ScreenToClient(_impl->hwnd, &point);
+				OnMouseMove(_impl, point, Tracking);
+			}
+			else
+			{
+				// 마우스를 잡아 두므로 떼는 것은 WM_LBUTTONUP으로 옴
+				OnMouseButton(_impl, MouseButton::Left, true);
+			}
+			return true;
 		}
 
 		float GetWheelSteps(WPARAM _wParam)
@@ -300,20 +490,24 @@ namespace Liminal::Win32
 		};
 	}
 
-	RECT GetOuterRect(HWND _hwnd, const RECT& _client, UINT _dpi)
+	RECT GetOuterRect(const Window::Impl* _impl, const RECT& _client, UINT _dpi)
 	{
 		RECT rect = _client;
 		AdjustWindowRectExForDpi(&rect,
-			static_cast<DWORD>(GetWindowLongW(_hwnd, GWL_STYLE)), FALSE,
-			static_cast<DWORD>(GetWindowLongW(_hwnd, GWL_EXSTYLE)), _dpi);
+			static_cast<DWORD>(GetWindowLongW(_impl->hwnd, GWL_STYLE)), FALSE,
+			static_cast<DWORD>(GetWindowLongW(_impl->hwnd, GWL_EXSTYLE)), _dpi);
+		if (_impl->customTitleBar)
+		{
+			rect.top = _client.top;     // OnNcCalcSize와 짝
+		}
 		return rect;
 	}
 
 	// 클라이언트 영역이 _logicalSize가 되는 바깥 크기(픽셀)
-	SIZE GetOuterSize(HWND _hwnd, Extent _logicalSize, UINT _dpi)
+	SIZE GetOuterSize(const Window::Impl* _impl, Extent _logicalSize, UINT _dpi)
 	{
 		const Extent pixels = ToPixels(_logicalSize, _dpi);
-		const RECT   rect   = GetOuterRect(_hwnd, { 0, 0, pixels.width, pixels.height }, _dpi);
+		const RECT   rect   = GetOuterRect(_impl, { 0, 0, pixels.width, pixels.height }, _dpi);
 		return { rect.right - rect.left, rect.bottom - rect.top };
 	}
 
@@ -355,6 +549,23 @@ namespace Liminal::Win32
 			return DefWindowProcW(_hwnd, _message, _wParam, _lParam);
 		}
 
+		if (impl->customTitleBar && _message == WM_NCCALCSIZE)
+		{
+			return OnNcCalcSize(impl, _wParam, _lParam);
+		}
+		if (impl->creating)
+		{
+			return DefWindowProcW(_hwnd, _message, _wParam, _lParam);
+		}
+		if (impl->customTitleBar && _message == WM_NCHITTEST)
+		{
+			return OnHitTest(impl, _wParam, _lParam);
+		}
+		if (impl->customTitleBar && HandleTitleBarMouse(impl, _message, _wParam, _lParam))
+		{
+			return 0;
+		}
+
 		if (HandleImeMessage(impl, _message, _lParam))
 		{
 			return 0;
@@ -391,7 +602,7 @@ namespace Liminal::Win32
 			{
 				break;
 			}
-			*reinterpret_cast<SIZE*>(_lParam) = GetOuterSize(_hwnd, impl->logicalSize, static_cast<UINT>(_wParam));
+			*reinterpret_cast<SIZE*>(_lParam) = GetOuterSize(impl, impl->logicalSize, static_cast<UINT>(_wParam));
 			return TRUE;
 
 		case WM_DPICHANGED:
@@ -515,13 +726,12 @@ namespace Liminal::Win32
 			return 0;
 
 		case WM_MOUSEMOVE:
-			OnMouseMove(impl, _lParam);
+			// 창 밖으로 끄는 동안 좌표가 음수일 수 있으므로 LOWORD를 쓰면 안 됨
+			OnMouseMove(impl, { GET_X_LPARAM(_lParam), GET_Y_LPARAM(_lParam) }, TME_LEAVE);
 			return 0;
 
 		case WM_MOUSELEAVE:
-			impl->cursorTracked = false;
-			Internal::ForgetCursor(impl->owner);
-			Internal::PushSimple(impl->owner, EventType::MouseLeave);
+			OnMouseLeave(impl, TME_LEAVE);
 			return 0;
 
 		case WM_MOUSEWHEEL:
@@ -571,6 +781,7 @@ namespace Liminal::Platform
 		impl->owner = _owner;
 		impl->systemImeUI = _desc.systemImeUI;
 		impl->focusOnShow = _desc.focusOnShow;
+		impl->customTitleBar = _desc.customTitleBar && _desc.decorated;
 		impl->cursor      = LoadCursorW(nullptr, IDC_ARROW);
 
 		const bool hasPosition = _desc.x != WindowDesc::DefaultPosition && _desc.y != WindowDesc::DefaultPosition;
@@ -591,20 +802,18 @@ namespace Liminal::Platform
 
 		// 어느 모니터에 놓이는지는 만든 뒤에 알 수 있으므로 그 모니터의 배율로 크기를 정함
 		// 두 모니터에 걸치면 크기를 바꾼 뒤에 배율이 달라질 수 있어 한 번 더 확인
-		// 아직 사용하는 쪽에 창을 돌려주기 전이므로 크기 이벤트가 나가지 않도록 잠시 연결을 끊음
-		SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
 		for (int i = 0; i < 2; ++i)
 		{
 			const UINT dpi   = GetDpiForWindow(hwnd);
-			const SIZE outer = Win32::GetOuterSize(hwnd, { _desc.width, _desc.height }, dpi);
+			const SIZE outer = Win32::GetOuterSize(impl, { _desc.width, _desc.height }, dpi);
 			SetWindowPos(hwnd, nullptr, 0, 0, outer.cx, outer.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 			if (GetDpiForWindow(hwnd) == dpi)
 			{
 				break;
 			}
 		}
-		impl->dpi = GetDpiForWindow(hwnd);
-		SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(impl));
+		impl->dpi      = GetDpiForWindow(hwnd);
+		impl->creating = false;
 		Win32::ReadGeometry(impl);
 		DragAcceptFiles(hwnd, TRUE);
 
@@ -661,7 +870,7 @@ namespace Liminal::Platform
 	{
 		const Extent size = Internal::ClampSize(_size,
 			Win32::ToPixels(_impl->minSize, _impl->dpi), Win32::ToPixels(_impl->maxSize, _impl->dpi));
-		const RECT outer = Win32::GetOuterRect(_impl->hwnd, { 0, 0, size.width, size.height }, _impl->dpi);
+		const RECT outer = Win32::GetOuterRect(_impl, { 0, 0, size.width, size.height }, _impl->dpi);
 		SetWindowPos(_impl->hwnd, nullptr, 0, 0, outer.right - outer.left, outer.bottom - outer.top,
 			SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 	}
@@ -687,7 +896,7 @@ namespace Liminal::Platform
 
 	void SetContentPosition(Window::Impl* _impl, int32_t _x, int32_t _y)
 	{
-		const RECT outer = Win32::GetOuterRect(_impl->hwnd, { _x, _y, _x, _y }, _impl->dpi);
+		const RECT outer = Win32::GetOuterRect(_impl, { _x, _y, _x, _y }, _impl->dpi);
 		SetWindowPosition(_impl, outer.left, outer.top);
 	}
 
@@ -778,6 +987,11 @@ namespace Liminal::Platform
 	bool IsWindowFullscreen(const Window::Impl* _impl)
 	{
 		return _impl->fullscreen;
+	}
+
+	bool HasCustomTitleBar(const Window::Impl* _impl)
+	{
+		return _impl->customTitleBar;
 	}
 
 	void SetWindowTitle(Window::Impl* _impl, const char* _title)

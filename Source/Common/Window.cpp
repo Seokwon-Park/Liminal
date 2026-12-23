@@ -24,6 +24,17 @@ namespace Liminal
 		return { clamp(_size.width, _min.width, _max.width), clamp(_size.height, _min.height, _max.height) };
 	}
 
+	WindowArea Internal::HitTest(const Window& _window, float _x, float _y)
+	{
+		// 커서를 고정한 동안 누른 버튼이 창을 끌면 안 됨
+		const WindowHitTest hitTest = WindowAccess::HitTest(_window);
+		if (hitTest == nullptr || _window.IsFullscreen() || _window.GetCursorMode() == CursorMode::Locked)
+		{
+			return WindowArea::Client;
+		}
+		return hitTest(_window, _x, _y, WindowAccess::HitTestUserData(_window));
+	}
+
 	const IconImage& Internal::ChooseIcon(const IconImage* _images, size_t _count, int32_t _size)
 	{
 		const IconImage* best = _images;
@@ -219,6 +230,17 @@ namespace Liminal
 	void Window::SetOpacity(float _opacity)
 	{
 		Platform::SetWindowOpacity(impl, std::clamp(_opacity, 0.0f, 1.0f));
+	}
+
+	bool Window::HasCustomTitleBar() const
+	{
+		return Platform::HasCustomTitleBar(impl);
+	}
+
+	void Window::SetHitTest(WindowHitTest _hitTest, void* _userData)
+	{
+		hitTest         = _hitTest;
+		hitTestUserData = _userData;
 	}
 
 	void Window::SetCursorShape(CursorShape _shape)

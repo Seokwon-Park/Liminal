@@ -25,7 +25,10 @@ namespace Liminal
 		int32_t x = 0;              // 바깥 테두리, 화면 픽셀
 		int32_t y = 0;
 
-		bool    cursorTracked = false;  // TrackMouseEvent를 요청해 둔 상태 = 커서가 창 안에 있음
+		bool    creating       = true;  // 만드는 도중에 온 크기와 위치는 이벤트로 알리지 않음
+		bool    customTitleBar = false; // WindowDesc::customTitleBar
+
+		DWORD   cursorTracking = 0;     // TrackMouseEvent에 요청해 둔 값. 0이면 커서가 창 밖에 있음
 		HCURSOR cursor = nullptr;       // 클라이언트 영역에서 보일 모양
 		bool    focusOnShow = true;     // WindowDesc::focusOnShow
 
@@ -62,8 +65,8 @@ namespace Liminal::Win32
 	void          DetachImpl(Window::Impl* _impl);
 
 	Extent ToPixels(Extent _logical, UINT _dpi);
-	RECT   GetOuterRect(HWND _hwnd, const RECT& _client, UINT _dpi);    // 클라이언트 영역에 테두리를 더함
-	SIZE   GetOuterSize(HWND _hwnd, Extent _logicalSize, UINT _dpi);
+	RECT   GetOuterRect(const Window::Impl* _impl, const RECT& _client, UINT _dpi);    // 클라이언트 영역에 테두리를 더함
+	SIZE   GetOuterSize(const Window::Impl* _impl, Extent _logicalSize, UINT _dpi);
 	void ReadGeometry(Window::Impl* _impl);
 
 	Key       ScancodeToKey(uint32_t _scancode);                // 스캔코드(8비트) | extended(KF_EXTENDED)

@@ -51,6 +51,19 @@ namespace Liminal
 		            // 포커스를 잃으면 잠시 풀렸다가 돌아오면 다시 고정됨
 	};
 
+	// 직접 그리는 제목줄에서 커서가 있는 곳의 역할
+	enum class WindowArea : uint8_t
+	{
+		Client,             // 보통 영역. 최소화와 닫기 버튼도 여기에 해당
+		Caption,            // 끌면 창이 움직이고, 두 번 누르면 최대화, 오른쪽 버튼은 창 메뉴. 마우스 이벤트는 오지 않음
+		MaximizeButton,     // Windows 11의 창 배치 메뉴가 뜸. 마우스 이벤트는 Client와 똑같이 옴
+	};
+
+	class Window;
+
+	// 커서가 움직일 때마다 창을 만든 스레드에서 불림. 좌표는 클라이언트 영역, 논리
+	using WindowHitTest = WindowArea (*)(const Window& _window, float _x, float _y, void* _userData);
+
 	struct WindowDesc
 	{
 		static constexpr int32_t DefaultPosition = INT32_MIN;
@@ -76,6 +89,11 @@ namespace Liminal
 		bool        taskbar     = true;     // false: 작업 표시줄과 Alt+Tab에 나타나지 않음
 		bool        focusOnShow = true;     // false: 창을 띄울 때 포커스를 가져가지 않음
 		bool        topmost     = false;    // 항상 다른 창 위에 표시
+
+		// true: 제목줄 자리까지 클라이언트 영역이 됨. 제목줄과 버튼은 직접 그리고 SetHitTest로 위치를 알려 줄 것
+		// 그림자, 테두리를 끌어 크기 바꾸기, 화면 가장자리에 붙이기는 그대로 동작
+		// 지금은 Windows에서만 동작하고 다른 OS에서는 무시됨. HasCustomTitleBar로 확인
+		bool        customTitleBar = false;
 
 		// X11 전용. 다른 OS에서는 무시됨
 		// OpenGL(GLX)은 창을 만들기 전에 고른 visual로 창을 만들어야 함. 0이면 기본값
@@ -149,6 +167,13 @@ namespace Liminal
 
 		void SetOpacity(float _opacity);    // 0(투명) ~ 1(불투명)
 
+		// 제목줄을 직접 그려야 하는지. 전체 화면에서도 값은 그대로임
+		bool HasCustomTitleBar() const;
+
+		// 직접 그리는 제목줄에서만 불림. 전체 화면과 CursorMode::Locked에서는 모두 Client로 취급
+		// nullptr이면 전체가 Client
+		void SetHitTest(WindowHitTest _hitTest, void* _userData = nullptr);
+
 		void       SetCursorShape(CursorShape _shape);  // 클라이언트 영역에서만 적용
 		void       SetCursorMode(CursorMode _mode);
 		CursorMode GetCursorMode() const { return cursorMode; }
@@ -191,6 +216,8 @@ namespace Liminal
 		float cursorY = 0.0f;
 		bool  cursorKnown = false;      // cursorX, cursorY로 이동량을 계산해도 되는지
 		CursorMode cursorMode = CursorMode::Normal;
+		WindowHitTest hitTest = nullptr;
+		void* hitTestUserData = nullptr;
 		bool  textInputActive = true;
 		bool  composing = false;        // 마지막으로 보낸 TextComposition이 빈 문자열이 아니었음
 	};

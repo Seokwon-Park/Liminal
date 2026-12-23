@@ -52,6 +52,7 @@ namespace Liminal::Platform
 	bool          IsWindowFullscreen(const Window::Impl* _impl);
 	void          SetWindowIcon(Window::Impl* _impl, const IconImage* _images, size_t _count);
 	void          SetWindowTitle(Window::Impl* _impl, const char* _title);
+	bool          HasCustomTitleBar(const Window::Impl* _impl);
 	void          SetWindowOpacity(Window::Impl* _impl, float _opacity);
 	void          SetCursorShape(Window::Impl* _impl, CursorShape _shape);
 	void          UpdateCursorMode(Window::Impl* _impl);    // Window::GetCursorMode가 바뀐 뒤에 호출
@@ -78,6 +79,9 @@ namespace Liminal
 		static bool& Composing(Window& _window) { return _window.composing; }
 
 		static bool& CursorKnown(Window& _window) { return _window.cursorKnown; }
+
+		static WindowHitTest HitTest(const Window& _window)         { return _window.hitTest; }
+		static void*         HitTestUserData(const Window& _window) { return _window.hitTestUserData; }
 
 		static void SetCursor(Window& _window, float _x, float _y)
 		{
@@ -117,6 +121,9 @@ namespace Liminal::Internal
 	void SetGamepad(uint32_t _index, GamepadState _state);      // 바뀐 연결 상태를 이벤트로 알림
 	void UpdateGamepads();
 	void ResetGamepads();
+
+	// 직접 그리는 제목줄에서 논리 좌표가 어느 영역인지 사용하는 쪽에 물어봄
+	WindowArea HitTest(const Window& _window, float _x, float _y);
 
 	// 0인 값은 제한하지 않음
 	Extent ClampSize(Extent _size, Extent _min, Extent _max);

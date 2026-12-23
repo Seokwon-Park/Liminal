@@ -546,6 +546,12 @@ namespace Liminal::Platform
 		return _impl->fullscreen;
 	}
 
+	// 아직 지원하지 않음. OS의 제목줄을 그대로 사용
+	bool HasCustomTitleBar(const Window::Impl*)
+	{
+		return false;
+	}
+
 	void SetWindowIcon(Window::Impl*, const IconImage* _images, size_t _count)
 	{
 		@autoreleasepool
