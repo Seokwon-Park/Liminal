@@ -237,12 +237,14 @@ TEST(X11Window, StatesNeedWindowManager)
 	CHECK(WaitUntil(test, events, [&] { return test.window->IsMaximized() && test.window->GetSize() != size; }));
 	CHECK(std::count_if(events.begin(), events.end(), [](const Event& _event) { return _event.type == EventType::WindowMaximize; }) == 1);
 
-	events.clear();
-	test.window->Minimize();
-	CHECK(WaitUntil(test, events, [&] { return test.window->IsMinimized(); }));
-
-	test.window->Restore();     // 최대화 상태로 돌아가야 함
-	CHECK(WaitUntil(test, events, [&] { return test.window->IsMaximized(); }));
+	// 창 관리자가 최소화를 끝내기 전에 복원을 요청하는 경우가 가끔 생기므로 여러 번 반복
+	for (int i = 0; i < 50; ++i)
+	{
+		test.window->Minimize();
+		REQUIRE(WaitUntil(test, events, [&] { return test.window->IsMinimized(); }));
+		test.window->Restore();     // 최대화 상태로 돌아가야 함
+		REQUIRE(WaitUntil(test, events, [&] { return test.window->IsMaximized(); }));
+	}
 
 	test.window->Restore();
 	CHECK(WaitUntil(test, events, [&] { return !test.window->IsMaximized() && test.window->GetSize() == size; }));

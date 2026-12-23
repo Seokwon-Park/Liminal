@@ -44,6 +44,7 @@ namespace Liminal
 
 		bool    focusOnShow = true;     // WindowDesc::focusOnShow
 		bool    shown       = false;    // Show를 부른 상태. 최소화해도 true
+		bool    remapOnUnmap = false;           // 최소화가 끝나기 전에 복원을 요청함. 창이 내려가면 다시 띄움
 		bool    fullscreen  = false;    // 창 관리자가 알려 준 상태
 		bool    fullscreenRequested = false;    // SetFullscreen으로 마지막에 요청한 값
 

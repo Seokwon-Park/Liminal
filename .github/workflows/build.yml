@@ -78,7 +78,7 @@ jobs:
       - name: Report errors
         if: failure()
         run: |
-          grep -E -A3 'error|warning:|FAILED|FAIL|undefined|Undefined|passed' output.txt | head -c 30000 > errors.txt || true
+          grep -E -A3 'error|warning:|FAIL|[Uu]ndefined| [1-9][0-9]* failed' output.txt | head -c 30000 > errors.txt || true
           [ -s errors.txt ] || tail -n 60 output.txt > errors.txt
           split -b 3500 errors.txt part.
           for part in part.*; do

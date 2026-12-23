@@ -16,8 +16,11 @@ namespace
 	}
 
 	// 다르면 실제로 온 이벤트의 번호를 출력
-	bool HasTypes(const std::vector<Event>& _events, std::initializer_list<EventType> _expected)
+	bool HasTypes(std::vector<Event> _events, std::initializer_list<EventType> _expected)
 	{
+		// 프로그램을 시작하고 조금 뒤에 OS가 모니터 알림을 보내기도 함. 창과는 관계없음
+		std::erase_if(_events, [](const Event& _event) { return _event.type == EventType::MonitorsChanged; });
+
 		if (std::equal(_events.begin(), _events.end(), _expected.begin(), _expected.end(),
 			[](const Event& _event, EventType _type) { return _event.type == _type; }))
 		{

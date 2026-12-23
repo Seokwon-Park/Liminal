@@ -92,7 +92,8 @@ namespace Liminal::X11
 			{
 				return;
 			}
-			_impl->state = state;
+			_impl->state        = state;
+			_impl->remapOnUnmap = false;
 
 			if (state == WindowState::Minimized)
 			{
@@ -446,6 +447,25 @@ namespace Liminal::X11
 			}
 		}
 
+		// 창 관리자는 최소화되었다고 먼저 표시하고 그 뒤에 창을 내림
+		// 그 사이에는 창이 아직 떠 있어 XMapWindow가 무시되므로, 창이 내려간 뒤에 한 번 더 요청
+		void MapWindow(Window::Impl* _impl)
+		{
+			_impl->shown        = true;
+			_impl->remapOnUnmap = _impl->state == WindowState::Minimized;
+			XMapWindow(connection.display, _impl->handle);
+		}
+
+		void OnUnmap(Window::Impl* _impl)
+		{
+			if (_impl->remapOnUnmap)
+			{
+				_impl->remapOnUnmap = false;
+				XMapWindow(connection.display, _impl->handle);
+				XFlush(connection.display);
+			}
+		}
+
 		void OnProperty(Window::Impl* _impl, const XPropertyEvent& _event)
 		{
 			if (_event.atom == atoms.wmState || _event.atom == atoms.netWmState)
@@ -588,6 +608,7 @@ namespace Liminal::X11
 		{
 		case ClientMessage:   OnClientMessage(impl, _event);           break;
 		case SelectionNotify: OnDropData(impl, _event.xselection);     break;
+		case UnmapNotify:     OnUnmap(impl);                           break;
 		case ConfigureNotify: OnConfigure(impl, _event.xconfigure);    break;
 		case PropertyNotify:  OnProperty(impl, _event.xproperty);      break;
 		case FocusIn:
@@ -851,13 +872,13 @@ namespace Liminal::Platform
 		switch (_command)
 		{
 		case WindowCommand::Show:
-			_impl->shown = true;
-			XMapWindow(display, _impl->handle);
+			X11::MapWindow(_impl);
 			break;
 
 		case WindowCommand::Hide:
 			// 최소화된 창도 숨기려면 창 관리자에게 따로 알려야 함. 이 함수가 둘 다 처리
-			_impl->shown = false;
+			_impl->shown        = false;
+			_impl->remapOnUnmap = false;
 			XWithdrawWindow(display, _impl->handle, X11::connection.screen);
 			break;
 
@@ -876,6 +897,7 @@ namespace Liminal::Platform
 			break;
 
 		case WindowCommand::Minimize:
+			_impl->remapOnUnmap = false;
 			XIconifyWindow(display, _impl->handle, X11::connection.screen);
 			break;
 
@@ -887,8 +909,7 @@ namespace Liminal::Platform
 				X11::ChangeStates(_impl, _command == WindowCommand::Maximize,
 					X11::atoms.netWmStateMaximizedVert, X11::atoms.netWmStateMaximizedHorz);
 			}
-			_impl->shown = true;
-			XMapWindow(display, _impl->handle);
+			X11::MapWindow(_impl);
 			break;
 		}
 		XFlush(display);
