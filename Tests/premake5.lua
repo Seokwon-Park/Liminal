@@ -13,6 +13,7 @@ project "Liminal.Tests"
 	{
 		"Source/*.h",
 		"Source/*.cpp",
+		"Source/*.mm",
 	}
 
 	includedirs
@@ -34,6 +35,14 @@ project "Liminal.Tests"
 
 	filter "not system:linux"
 		removefiles { "Source/X11*" }
+
+	filter "not system:macosx"
+		removefiles { "Source/Cocoa*" }
+
+	filter "system:macosx"
+		systemversion "11.0"
+		buildoptions { "-fobjc-arc" }                       -- 라이브러리와 같아야 Impl의 모양이 같음
+		links { "Cocoa.framework", "QuartzCore.framework" }
 
 	filter "system:linux"
 		links { "X11", "Xrandr", "Xi", "Xcursor", "pthread" }    -- gmake는 정적 라이브러리의 links를 넘겨주지 않음

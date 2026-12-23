@@ -77,6 +77,7 @@ namespace Liminal
 		float dx;               // 직전 MouseMove 이후 이동량. 커서가 창에 막 들어왔으면 0
 		float dy;               // CursorMode::Locked에서는 x, y가 그대로이고 dx, dy만 옴
 		                        // 이때는 마우스 장치가 보낸 값 그대로라 논리 단위가 아님. 감도를 곱해서 사용
+		                        // macOS에서는 OS의 포인터 가속이 적용된 값
 	};
 
 	struct MouseButtonData

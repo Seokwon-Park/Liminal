@@ -63,10 +63,11 @@ namespace Liminal
 
 		// true:  조합 중인 글자를 OS가 작은 창으로 그려 줌
 		// false: OS는 그리지 않음. TextComposition을 받아 입력란에 직접 그려야 함
+		// macOS는 조합 중인 글자를 그려 주지 않으므로 항상 false처럼 동작
 		// 한자 후보 창은 어느 쪽이든 OS가 그림
 		bool        systemImeUI = true;
 
-		// 바깥 테두리의 왼쪽 위, 화면 픽셀. 둘 다 지정해야 적용되고, 아니면 OS가 정함
+		// 바깥 테두리의 왼쪽 위, 화면 좌표. 둘 다 지정해야 적용되고, 아니면 OS가 정함
 		int32_t     x = DefaultPosition;
 		int32_t     y = DefaultPosition;
 
@@ -108,6 +109,7 @@ namespace Liminal
 
 		// 창 위치만 화면 픽셀 좌표
 		// 모니터마다 배율이 다르면 화면 전체에 통하는 논리 좌표를 정할 수 없음
+		// macOS는 OS가 논리 단위의 화면 좌표를 쓰므로 그대로 따름 (DesktopUsesPixels가 false)
 		void GetPosition(int32_t& _outX, int32_t& _outY) const;
 
 		// 테두리를 뺀 클라이언트 영역의 왼쪽 위. 최소화 중에는 의미 없는 값
@@ -115,6 +117,7 @@ namespace Liminal
 
 		// 최소화, 최대화, 전체 화면 상태에서는 무시됨. 먼저 Restore하거나 SetFullscreen(false)를 부를 것
 		// X11에서는 요청만 보내고 돌아옴. Get 함수의 값은 PollEvents에서 결과를 받은 뒤에 바뀜 (Minimize, Maximize, Restore, SetFullscreen도 같음)
+		// macOS의 Minimize와 Restore도 애니메이션이 끝난 뒤에 바뀔 수 있음
 		void SetSize(Extent _size);             // 클라이언트 영역, 논리
 		void SetFramebufferSize(Extent _size);  // 클라이언트 영역, 픽셀. 논리 단위의 반올림 오차가 없음
 		void SetPosition(int32_t _x, int32_t _y);
@@ -141,6 +144,7 @@ namespace Liminal
 
 		// 제목줄과 작업 표시줄의 아이콘. 여러 크기를 주면 알맞은 것을 골라 씀 (16, 32, 48, 256을 권장)
 		// 그림은 복사해 두므로 부른 뒤에 지워도 됨. _count가 0이면 기본 아이콘으로 돌아감
+		// macOS는 창마다 아이콘을 둘 수 없어 프로그램의 Dock 아이콘이 바뀜
 		void SetIcon(const IconImage* _images, size_t _count);
 
 		void SetOpacity(float _opacity);    // 0(투명) ~ 1(불투명)

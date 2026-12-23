@@ -53,6 +53,8 @@ project "Liminal"
 			"Source/Cocoa/**.cpp", 
 		}
 		defines { "LM_PLATFORM_COCOA" }
+		systemversion "11.0"             -- 지원하는 가장 낮은 macOS
+		buildoptions { "-fobjc-arc" }    -- Objective-C 객체를 컴파일러가 해제
 		links
 		{
 			"Cocoa.framework",

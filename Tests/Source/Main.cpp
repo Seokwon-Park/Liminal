@@ -1,4 +1,5 @@
 // 사용법. Linux에서는 쓰던 화면을 건드리지 않도록 xvfb-run으로 실행 (GenProjects.sh 참고)
+// macOS에는 화면을 분리할 방법이 없어 테스트 창이 잠깐 보이고 포커스를 가져감
 //   Liminal.Tests.exe            모든 테스트 실행
 //   Liminal.Tests.exe Text.      이름에 "Text."가 들어간 테스트만 실행
 #include "TestFramework.h"
