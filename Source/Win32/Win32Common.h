@@ -26,7 +26,10 @@ namespace Liminal
 		int32_t y = 0;
 
 		bool    creating       = true;  // 만드는 도중에 온 크기와 위치는 이벤트로 알리지 않음
+		bool    keepPixelSize  = false; // SetContentRect 안. 배율이 바뀌어도 정한 픽셀 크기를 지킴
 		bool    customTitleBar = false; // WindowDesc::customTitleBar
+		bool    focusable        = true;    // WindowDesc::focusable
+		bool    mousePassthrough = false;
 
 		DWORD   cursorTracking = 0;     // TrackMouseEvent에 요청해 둔 값. 0이면 커서가 창 밖에 있음
 		HCURSOR cursor = nullptr;       // 클라이언트 영역에서 보일 모양

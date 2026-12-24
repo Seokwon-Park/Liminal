@@ -87,6 +87,63 @@ TEST(Win32Window, FramebufferSizeAndContentPosition)
 	CHECK(outerX < x && outerY < y);                    // 테두리와 제목줄만큼 바깥
 }
 
+TEST(Win32Window, ContentRectChangesOnceAndKeepsPixels)
+{
+	struct Watched
+	{
+		Window* window;
+		int     moves;
+		int     sizes;
+		bool    together;       // 옮긴 순간에 크기도 이미 바뀌어 있음
+		bool    changeDpi;
+	};
+
+	WindowDesc desc;
+	desc.visible   = false;
+	desc.decorated = false;     // 흉내 낸 배율은 OS가 그리는 테두리 두께를 바꾸지 못함
+	Window* window = Window::Create(desc);
+	REQUIRE(window != nullptr);
+	Watched watched = { window, 0, 0, true, false };
+	SetEventWatcher([](const Event& _event, void* _userData)
+	{
+		auto& data = *static_cast<Watched*>(_userData);
+		const HWND hwnd = static_cast<HWND>(data.window->GetNativeHandle().win32.hwnd);
+		if (_event.type == EventType::WindowMove)
+		{
+			++data.moves;
+			data.together &= GetClientSize(hwnd) == Extent(401, 303);
+		}
+		if (_event.type == EventType::FramebufferResize)
+		{
+			++data.sizes;
+		}
+		if (data.changeDpi)
+		{
+			// 배율이 다른 모니터로 옮겨졌을 때처럼 SetWindowPos가 끝나기 전에 옴
+			data.changeDpi = false;
+			const RECT suggested = { 10, 20, 1010, 1020 };
+			SendMessageW(hwnd, WM_DPICHANGED, MAKEWPARAM(192, 192), reinterpret_cast<LPARAM>(&suggested));
+		}
+	}, &watched);
+
+	int32_t x = 0;
+	int32_t y = 0;
+	window->SetContentRect(234, 156, { 401, 303 });
+	CHECK(watched.moves == 1 && watched.sizes == 1 && watched.together);
+	window->GetContentPosition(x, y);
+	CHECK(x == 234 && y == 156 && window->GetFramebufferSize() == Extent(401, 303));
+
+	watched.changeDpi = true;
+	window->SetContentRect(300, 200, { 501, 403 });
+	SetEventWatcher(nullptr);
+	CHECK(window->GetContentScale() == 2.0f);
+	window->GetContentPosition(x, y);
+	CHECK(x == 300 && y == 200 && window->GetFramebufferSize() == Extent(501, 403));
+
+	Window::Destroy(window);
+	Internal::ClearEvents();
+}
+
 // 실제 최소화. SW_SHOWMINNOACTIVE는 쓰던 창의 포커스를 빼앗지 않음
 TEST(Win32Window, MinimizeSendsNoSizeOrPosition)
 {

@@ -418,6 +418,12 @@ namespace Liminal::Platform
 		SetWindowPosition(_impl, _impl->x + _x - contentX, _impl->y + _y - contentY);
 	}
 
+	void SetContentRect(Window::Impl* _impl, int32_t _x, int32_t _y, Extent _size)
+	{
+		SetFramebufferSize(_impl, _size);
+		SetContentPosition(_impl, _x, _y);
+	}
+
 	bool DesktopUsesPixels()
 	{
 		return false;
@@ -547,6 +553,19 @@ namespace Liminal::Platform
 	}
 
 	// 아직 지원하지 않음. OS의 제목줄을 그대로 사용
+	// TODO: 딸린 창 기능은 아직 Windows에만 있음 (WindowDesc::owner, focusable도 마찬가지)
+	void BringWindowToFront(Window::Impl*)
+	{
+	}
+
+	void SetMousePassthrough(Window::Impl*, bool)
+	{
+	}
+
+	void SetWindowCloaked(const Window::Impl*, bool)
+	{
+	}
+
 	bool HasCustomTitleBar(const Window::Impl*)
 	{
 		return false;

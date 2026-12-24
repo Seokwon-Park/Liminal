@@ -44,6 +44,7 @@ namespace Liminal::Platform
 	void          SetWindowPosition(Window::Impl* _impl, int32_t _x, int32_t _y);
 	void          GetContentPosition(const Window::Impl* _impl, int32_t& _outX, int32_t& _outY);
 	void          SetContentPosition(Window::Impl* _impl, int32_t _x, int32_t _y);
+	void          SetContentRect(Window::Impl* _impl, int32_t _x, int32_t _y, Extent _size);   // 크기는 픽셀. 크기 제한에 맞춤
 	WindowState   GetWindowState(const Window::Impl* _impl);
 	bool          IsWindowFocused(const Window::Impl* _impl);
 	void          ApplyWindowCommand(Window::Impl* _impl, WindowCommand _command);
@@ -54,6 +55,9 @@ namespace Liminal::Platform
 	void          SetWindowTitle(Window::Impl* _impl, const char* _title);
 	bool          HasCustomTitleBar(const Window::Impl* _impl);
 	void          SetWindowOpacity(Window::Impl* _impl, float _opacity);
+	void          BringWindowToFront(Window::Impl* _impl);
+	void          SetMousePassthrough(Window::Impl* _impl, bool _passthrough);
+	void          SetWindowCloaked(const Window::Impl* _impl, bool _cloaked);       // 다른 스레드에서도 불림
 	void          SetCursorShape(Window::Impl* _impl, CursorShape _shape);
 	void          UpdateCursorMode(Window::Impl* _impl);    // Window::GetCursorMode가 바뀐 뒤에 호출
 	void          SetTextInputActive(Window::Impl* _impl, bool _active);

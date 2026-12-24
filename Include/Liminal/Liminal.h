@@ -8,7 +8,7 @@
 #include "Liminal/Window.h"
 
 // Liminal 공개 API 진입점
-// 모든 함수는 메인 스레드(Initialize를 호출한 스레드)에서만 호출할 것
+// 모든 함수는 메인 스레드(Initialize를 호출한 스레드)에서만 호출할 것. 예외는 Window::SetCloaked
 namespace Liminal
 {
 	const char* GetVersionString();

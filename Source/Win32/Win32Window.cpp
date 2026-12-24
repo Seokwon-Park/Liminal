@@ -1,8 +1,10 @@
 #include "Win32/Win32Common.h"
 
+#include <dwmapi.h>     // DWMWA_CLOAK
 #include <windowsx.h>   // GET_X_LPARAM, GET_Y_LPARAM
 #include <shellapi.h>   // DragQueryFileW
 
+#include <cassert>
 #include <utility>
 
 namespace Liminal::Win32
@@ -11,7 +13,8 @@ namespace Liminal::Win32
 	{
 		using Platform::WindowState;
 
-		Window::Impl* focusedImpl = nullptr;
+		Window::Impl* focusedImpl  = nullptr;
+		Window::Impl* capturedImpl = nullptr;   // 버튼을 누르고 있어 마우스를 잡아 둔 창
 
 		Extent ToLogical(Extent _pixels, UINT _dpi)
 		{
@@ -283,7 +286,7 @@ namespace Liminal::Win32
 			{
 				FitToMonitor(_impl);
 			}
-			else
+			else if (!_impl->keepPixelSize)
 			{
 				ApplySuggestedRect(_impl, logicalSize, _suggested);
 			}
@@ -335,12 +338,19 @@ namespace Liminal::Win32
 			if (_down)
 			{
 				_impl->owner->CommitComposition();
+
+				// 포커스를 가져가지 않는 창을 누르면 조합은 포커스를 가진 다른 창에서 하고 있음
+				if (focusedImpl != nullptr && focusedImpl != _impl)
+				{
+					focusedImpl->owner->CommitComposition();
+				}
 			}
 
 			// 첫 버튼을 누를 때 마우스를 잡아 둠. 창 밖으로 끌어도 이벤트가 계속 옴
 			if (_down && !Internal::AnyMouseButtonDown(_impl->owner))
 			{
 				SetCapture(_impl->hwnd);
+				capturedImpl = _impl;
 			}
 
 			Internal::PushMouseButton(_impl->owner, _button, GetModifiers(), _down);
@@ -395,6 +405,35 @@ namespace Liminal::Win32
 			_impl->cursorTracking = 0;
 			Internal::ForgetCursor(_impl->owner);
 			Internal::PushSimple(_impl->owner, EventType::MouseLeave);
+		}
+
+		// 포커스를 가져가지 않는 창을 눌렀음. 다른 프로그램을 쓰던 중이면 키보드가 돌아와야 할 owner를 앞으로 가져옴
+		void ActivateOwner(HWND _hwnd)
+		{
+			const HWND owner = GetWindow(_hwnd, GW_OWNER);
+			if (owner != nullptr && owner != GetForegroundWindow() && IsWindowEnabled(owner))
+			{
+				SetForegroundWindow(owner);
+			}
+		}
+
+		// _hwnd에 딸린 Liminal 창이 남아 있는지. IME가 만드는 창도 딸린 창이므로 클래스를 확인
+		[[maybe_unused]] bool OwnsWindows(HWND _hwnd)
+		{
+			struct Search
+			{
+				HWND owner;
+				bool found;
+			};
+			Search search = { _hwnd, false };
+			EnumThreadWindows(GetCurrentThreadId(), [](HWND _candidate, LPARAM _data) -> BOOL
+			{
+				auto& target = *reinterpret_cast<Search*>(_data);
+				target.found = GetWindow(_candidate, GW_OWNER) == target.owner
+					&& GetClassWord(_candidate, GCW_ATOM) == GetClassWord(target.owner, GCW_ATOM);
+				return !target.found;
+			}, reinterpret_cast<LPARAM>(&search));
+			return search.found;
 		}
 
 		// 제목줄을 오른쪽 버튼으로 눌렀을 때 뜨는 창 메뉴 (이동, 크기 조정, 닫기)
@@ -557,6 +596,10 @@ namespace Liminal::Win32
 		{
 			return DefWindowProcW(_hwnd, _message, _wParam, _lParam);
 		}
+		if (impl->mousePassthrough && _message == WM_NCHITTEST)
+		{
+			return HTTRANSPARENT;
+		}
 		if (impl->customTitleBar && _message == WM_NCHITTEST)
 		{
 			return OnHitTest(impl, _wParam, _lParam);
@@ -609,6 +652,14 @@ namespace Liminal::Win32
 			OnDpiChanged(impl, HIWORD(_wParam), *reinterpret_cast<const RECT*>(_lParam));
 			return 0;
 
+		case WM_MOUSEACTIVATE:
+			if (impl->focusable)
+			{
+				break;
+			}
+			ActivateOwner(_hwnd);
+			return MA_NOACTIVATE;
+
 		case WM_SETFOCUS:
 			focusedImpl = impl;
 			Internal::PushSimple(impl->owner, EventType::WindowFocus);
@@ -622,6 +673,11 @@ namespace Liminal::Win32
 			Internal::ReleaseAllMouseButtons(impl->owner);
 			if (GetCapture() == _hwnd)
 			{
+				ReleaseCapture();
+			}
+			else if (capturedImpl != nullptr && !capturedImpl->focusable)
+			{
+				// 포커스가 없던 창은 WM_KILLFOCUS를 받지 못하므로 여기서 놓음. WM_CAPTURECHANGED로 이어짐
 				ReleaseCapture();
 			}
 			if (focusedImpl == impl)
@@ -721,6 +777,10 @@ namespace Liminal::Win32
 			// 다른 창이 마우스를 가져가면 Up이 오지 않으므로 직접 뗌
 			if (reinterpret_cast<HWND>(_lParam) != _hwnd)
 			{
+				if (capturedImpl == impl)
+				{
+					capturedImpl = nullptr;
+				}
 				Internal::ReleaseAllMouseButtons(impl->owner);
 			}
 			return 0;
@@ -754,6 +814,10 @@ namespace Liminal::Win32
 		{
 			focusedImpl = nullptr;
 		}
+		if (capturedImpl == _impl)
+		{
+			capturedImpl = nullptr;
+		}
 		UpdateCursorLock();
 	}
 }
@@ -774,16 +838,22 @@ namespace Liminal::Platform
 		{
 			exStyle |= WS_EX_TOPMOST;
 		}
+		if (!_desc.focusable)
+		{
+			exStyle |= WS_EX_NOACTIVATE;    // 앞의 창이 닫힐 때 OS가 이 창으로 포커스를 넘기지 않음
+		}
 
 		const std::wstring title = Win32::Utf8ToWide(_desc.title);
 
 		auto* impl  = new Window::Impl();
 		impl->owner = _owner;
 		impl->systemImeUI = _desc.systemImeUI;
-		impl->focusOnShow = _desc.focusOnShow;
+		impl->focusOnShow = _desc.focusOnShow && _desc.focusable;
+		impl->focusable   = _desc.focusable;
 		impl->customTitleBar = _desc.customTitleBar && _desc.decorated;
 		impl->cursor      = LoadCursorW(nullptr, IDC_ARROW);
 
+		const HWND owner = _desc.owner != nullptr ? static_cast<HWND>(_desc.owner->GetNativeHandle().win32.hwnd) : nullptr;
 		const bool hasPosition = _desc.x != WindowDesc::DefaultPosition && _desc.y != WindowDesc::DefaultPosition;
 
 		const HWND hwnd = CreateWindowExW(
@@ -791,7 +861,7 @@ namespace Liminal::Platform
 			hasPosition ? _desc.x : CW_USEDEFAULT,
 			hasPosition ? _desc.y : CW_USEDEFAULT,
 			0, 0,       // 크기는 아래에서 정함
-			nullptr, nullptr, GetModuleHandleW(nullptr),
+			owner, nullptr, GetModuleHandleW(nullptr),
 			impl);      // WM_NCCREATE의 lpCreateParams로 전달됨
 
 		if (hwnd == nullptr)
@@ -831,6 +901,9 @@ namespace Liminal::Platform
 		{
 			return;
 		}
+
+		// OS가 딸린 창까지 함께 파괴하므로 그 Window 객체는 없는 창을 가리키게 됨
+		assert(!Win32::OwnsWindows(_impl->hwnd) && "owner보다 딸린 창을 먼저 Destroy해야 함");
 
 		Win32::DetachImpl(_impl);
 		DestroyWindow(_impl->hwnd);
@@ -900,6 +973,22 @@ namespace Liminal::Platform
 		SetWindowPosition(_impl, outer.left, outer.top);
 	}
 
+	void SetContentRect(Window::Impl* _impl, int32_t _x, int32_t _y, Extent _size)
+	{
+		// 배율이 다른 모니터로 옮기면 SetWindowPos 안에서 WM_DPICHANGED가 옴
+		// 테두리 두께와 크기 제한도 배율을 따르므로 그때는 새 배율로 한 번 더 맞춤
+		_impl->keepPixelSize = true;
+		for (UINT dpi = 0, tries = 0; dpi != _impl->dpi && tries < 2; ++tries)
+		{
+			dpi = _impl->dpi;
+			const Extent size = Internal::ClampSize(_size, Win32::ToPixels(_impl->minSize, dpi), Win32::ToPixels(_impl->maxSize, dpi));
+			const RECT outer = Win32::GetOuterRect(_impl, { _x, _y, _x + size.width, _y + size.height }, dpi);
+			SetWindowPos(_impl->hwnd, nullptr, outer.left, outer.top, outer.right - outer.left, outer.bottom - outer.top,
+				SWP_NOZORDER | SWP_NOACTIVATE);
+		}
+		_impl->keepPixelSize = false;
+	}
+
 	bool DesktopUsesPixels()
 	{
 		return true;
@@ -921,7 +1010,12 @@ namespace Liminal::Platform
 		{
 		case WindowCommand::Show:     ShowWindow(_impl->hwnd, _impl->focusOnShow ? SW_SHOW : SW_SHOWNA); break;
 		case WindowCommand::Hide:     ShowWindow(_impl->hwnd, SW_HIDE);     break;
-		case WindowCommand::Focus:    SetForegroundWindow(_impl->hwnd);     break;
+		case WindowCommand::Focus:
+			if (_impl->focusable)
+			{
+				SetForegroundWindow(_impl->hwnd);
+			}
+			break;
 		case WindowCommand::Minimize: ShowWindow(_impl->hwnd, SW_MINIMIZE); break;
 		case WindowCommand::Maximize: ShowWindow(_impl->hwnd, SW_MAXIMIZE); break;
 		case WindowCommand::Restore:  ShowWindow(_impl->hwnd, SW_RESTORE);  break;
@@ -1009,6 +1103,26 @@ namespace Liminal::Platform
 		{
 			SetLayeredWindowAttributes(_impl->hwnd, 0, static_cast<BYTE>(_opacity * 255.0f + 0.5f), LWA_ALPHA);
 		}
+	}
+
+	void BringWindowToFront(Window::Impl* _impl)
+	{
+		// 딸린 창을 옮길 때 owner까지 앞으로 나오면 쓰던 다른 프로그램을 가림
+		// owner를 옮길 때는 반대로 딸린 창이 함께 나와야 계속 owner보다 앞에 있음
+		const UINT keepOwner = GetWindow(_impl->hwnd, GW_OWNER) != nullptr ? SWP_NOOWNERZORDER : 0;
+		SetWindowPos(_impl->hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | keepOwner);
+	}
+
+	void SetMousePassthrough(Window::Impl* _impl, bool _passthrough)
+	{
+		_impl->mousePassthrough = _passthrough;
+	}
+
+	void SetWindowCloaked(const Window::Impl* _impl, bool _cloaked)
+	{
+		// ShowWindow와 달리 창을 만든 스레드를 기다리지 않으므로 렌더 스레드에서 불러도 멈추지 않음
+		const BOOL cloaked = _cloaked;
+		DwmSetWindowAttribute(_impl->hwnd, DWMWA_CLOAK, &cloaked, sizeof(cloaked));
 	}
 
 	void SetTextInputActive(Window::Impl* _impl, bool _active)

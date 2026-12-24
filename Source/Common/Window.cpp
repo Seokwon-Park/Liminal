@@ -141,6 +141,14 @@ namespace Liminal
 		}
 	}
 
+	void Window::SetContentRect(int32_t _x, int32_t _y, Extent _size)
+	{
+		if (CanChangeGeometry(impl))
+		{
+			Platform::SetContentRect(impl, _x, _y, _size);
+		}
+	}
+
 	void Window::SetSizeLimits(Extent _min, Extent _max)
 	{
 		Extent low  = { std::max(_min.width, 0), std::max(_min.height, 0) };
@@ -232,6 +240,21 @@ namespace Liminal
 		Platform::SetWindowOpacity(impl, std::clamp(_opacity, 0.0f, 1.0f));
 	}
 
+	void Window::BringToFront()
+	{
+		Platform::BringWindowToFront(impl);
+	}
+
+	void Window::SetMousePassthrough(bool _passthrough)
+	{
+		Platform::SetMousePassthrough(impl, _passthrough);
+	}
+
+	void Window::SetCloaked(bool _cloaked)
+	{
+		Platform::SetWindowCloaked(impl, _cloaked);
+	}
+
 	bool Window::HasCustomTitleBar() const
 	{
 		return Platform::HasCustomTitleBar(impl);
@@ -247,6 +270,7 @@ namespace Liminal
 	{
 		if (_shape < CursorShape::Count)
 		{
+			cursorShape = _shape;
 			Platform::SetCursorShape(impl, _shape);
 		}
 	}
