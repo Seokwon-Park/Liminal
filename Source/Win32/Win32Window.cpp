@@ -996,7 +996,9 @@ namespace Liminal::Platform
 
 	WindowState GetWindowState(const Window::Impl* _impl)
 	{
-		return _impl->state;
+		// 다른 프로그램이 최소화하면(Win+D 등) WM_SIZE가 오기 전에 창이 먼저 화면 밖으로 옮겨짐
+		// 되살릴 때는 반대로 위치가 늦게 돌아오므로 state도 함께 봐야 함
+		return IsIconic(_impl->hwnd) ? WindowState::Minimized : _impl->state;
 	}
 
 	bool IsWindowFocused(const Window::Impl* _impl)

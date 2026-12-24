@@ -5,6 +5,7 @@
 #include <cstring>
 #include <shellapi.h>   // HDROP
 #include <shlobj_core.h>   // DROPFILES
+#include <thread>
 
 using namespace Liminal;
 
@@ -170,6 +171,33 @@ TEST(Win32Window, MinimizeSendsNoSizeOrPosition)
 	CHECK(!test.window->IsMinimized());
 	CHECK(GetTypes(test.Pump()) == std::vector{ EventType::WindowRestore });
 	CHECK(test.window->GetSize() == size);
+}
+
+// Win+D처럼 다른 스레드가 최소화하면 메시지를 처리하기 전에 창이 이미 화면 밖에 있음
+TEST(Win32Window, MinimizedByOthersIsKnownBeforeEvents)
+{
+	TestWindow test;
+	const HWND hwnd = GetHwnd(test);
+	std::thread other([hwnd] { ShowWindow(hwnd, SW_SHOWMINNOACTIVE); });
+	for (int i = 0; i < 200 && !IsIconic(hwnd); ++i)
+	{
+		Sleep(5);
+	}
+	const bool iconic    = IsIconic(hwnd) != FALSE;
+	const bool minimized = test.window->IsMinimized();
+
+	std::vector<Event> events;
+	for (int i = 0; i < 200 && events.empty(); ++i)
+	{
+		events = test.Pump();
+		Sleep(5);
+	}
+	other.join();
+
+	CHECK(iconic);
+	CHECK(minimized);
+	CHECK(GetTypes(events) == std::vector{ EventType::WindowMinimize });
+	CHECK(test.window->IsMinimized());
 }
 
 TEST(Win32Window, StateTransitions)
